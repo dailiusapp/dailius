@@ -1,12 +1,10 @@
 # Dailius codebase guide
 
 Original repository review: 2026-11-06, based on commit `5db481f`.
-Updated after the 2026-11-07 atomic-write and time-rule work.
-Read `session-handoff.md` for exact commit, migration, and deployment status;
-task #2 deployment confirmation and live smoke checks are still pending.
-This guide records the implementation inspected during the Claude-to-Codex handoff.
-Update it when the architecture or feature status changes. This is an orientation
-review, not a complete security audit or live deployment verification.
+Updated through the 2026-12-07 staging release in PR #14.
+See [session-handoff.md](session-handoff.md) for verified deployment, migration
+history, and remaining hosted tests. This guide describes implementation, not
+a security audit or a substitute for live verification.
 
 ## Product and working principles
 
@@ -88,7 +86,7 @@ Follow `AGENTS.md`: read relevant installed Next.js guides under
 | Goals | `features/goals/`; creation, editing, deletion, priority and status |
 | Assistant | `features/assistant/`; read-only date, activity, rationale and goal questions about the active week, change intent classification, proposal display, accept/reject flow; chat state is client-local |
 | Calendar | `features/calendar/`, Google OAuth routes; read-only primary-calendar import and token refresh |
-| Account | `features/profile/`, `features/settings/`; profile, availability, password, deletion request/cancellation |
+| Account | `features/profile/`, `features/settings/`; profile, availability, password, and confirmed self-service deletion with a server-only Supabase client |
 | Persistence | `supabase/migrations/`; actual schema, constraints, policies and evolution |
 
 Most application mutations use Next.js server actions in feature service files,
@@ -173,16 +171,17 @@ This section combines current limitations with implementation updates; consult
 - Initial weekly generation remains deterministic despite the refactoring
   requirements describing AI-assisted initial generation as a target.
 - Questions beyond the supported active-week lookups, swap/duration/split
-  operations, explicit recovery constraints, persisted proposals and persisted
-  conversations are still absent or incomplete.
+  operations, persisted proposals, and persisted conversations are still absent
+  or incomplete. Work-late and vacation changes are limited to the active week.
 - Usage checking happens in `proposeReplan`, after intent extraction. Onboarding
   extraction also has separate AI paths. These caps therefore do not cover all
   AI calls. Checks fail open on usage-table errors and do not reserve capacity
   atomically across concurrent requests. Token counts are logged for successful
   parsed planner responses, but complete token/cost accounting is not implemented.
-- Exercise detection uses a small name allowlist. Protected periods map known
-  labels to fixed clock ranges; unknown labels such as Personal Time do not
-  reserve time. Recovery is a balancing heuristic, not an explicit spacing rule.
+- Activities can be explicitly classified. Legacy exercise names retain their
+  exercise handling, but only explicit Hard workouts enforce elapsed recovery
+  (24 hours by default). Protected days and hours are configurable; unsupported
+  legacy labels prompt for setup. Existing locked conflicts are surfaced.
 - Explicit activity times now override the exercise cutoff consistently in
   generation and validation. Profile timezone/UTC fallback, elapsed durations,
   repeated-time preferences, and overnight calendar occupancy are shared across
@@ -197,17 +196,17 @@ This section combines current limitations with implementation updates; consult
   network errors, rate limits and 5xx responses up to twice per request.
   Generation retains saved commitments on failure and records a warning on the
   generated plan. Reconnecting uses the existing read-only consent flow.
-- Account deletion records a request; it does not delete the auth user or data.
+- Settings requires a fresh password and explicit confirmation before deleting
+  the authenticated account through a server-only client. Connected accounts are
+  blocked while the Calendar revocation gate is off. See [account-deletion.md](account-deletion.md).
 - Analytics, billing, and broader calendar/fitness integrations remain unbuilt.
 
 ## Verification baseline
 
-Latest local validation (2026-11-07): 102 tests across 15 Vitest files passed,
-plus ESLint and TypeScript checking. Disposable PostgreSQL 17 tests applied all
-migrations and passed rollback, ownership/RLS, concurrent onboarding/generation,
-DST occurrence persistence, locked endpoint carryover, and overnight import
-replacement checks. Targeted time/query/calendar tests also passed under a
-non-UTC server timezone (Pacific/Honolulu).
+The 2026-12-07 release passed 162 unit tests (one skipped), ESLint, TypeScript,
+disposable PostgreSQL migration and concurrency checks, and first-user Chromium CI.
+Local browser tests verified account deletion with disposable accounts.
+See [session-handoff.md](session-handoff.md) for the hosted verification boundary.
 
 The original review baseline was 56 tests across 7 files. A production build,
 browser smoke tests, live Google/OpenAI calls, and direct hosted database

@@ -23,7 +23,8 @@ commitments only — see below), and "prioritize/deprioritize goal X" —
 chained classifiers (`classifyIntent.ts`, unifying `extractIntent.ts`,
 `extractFutureRescheduleIntent.ts`, `extractCommitmentMoveIntent.ts`, and
 `extractPriorityChangeIntent.ts`) turn a message into a `PlanningTrigger`.
-From there, the architecture is:
+Supported active-week plan questions are read-only. Current-week work-late and
+vacation requests can also be previewed and confirmed. The AI move flow is:
 
 ```
 AI Planner (aiPlanner.ts) — proposes structured PlanningOperations
@@ -42,8 +43,8 @@ proposeReplan.ts — returns an ephemeral proposal (summary + operations +
 User clicks [Accept Changes] / [Keep Current Plan]
         ↓
 confirmReplan.ts — re-validates the *exact* operations fresh against
-        current DB state (never trusts the client echo), then writes:
-        goal priority updates, batched block insert, batched block delete
+        current DB state, then commits the approved changes with the
+        transactional confirm_replan RPC.
 ```
 
 The AI only ever proposes *which* activities move and to roughly *which
@@ -52,8 +53,8 @@ day* (`targetDate`) — the deterministic engine's existing slot-search
 before, now generalized from one activity to a whole-week, multi-operation
 proposal. Every AI planning attempt is logged to `ai_planning_events`
 (trigger, model, attempts, tokens, result), which also backs a simple
-per-user daily/monthly usage limit (`AI_DAILY_LIMIT`/`AI_MONTHLY_LIMIT` env
-vars, checked before any AI call).
+per-user daily/monthly planning limit (`AI_DAILY_LIMIT`/`AI_MONTHLY_LIMIT`).
+It does not cover every AI call; end-to-end accounting remains open in #12.
 
 **What's still missing:**
 - **Google Calendar commitments can't be rescheduled — by design, not yet
@@ -70,18 +71,16 @@ vars, checked before any AI call).
   users, and new Google Calendar API write calls — a materially bigger
   feature than the local, Manual-only version built so far.
 - Commitment moves are also day-only (no exact-time picking) and
-  move-only — no add/remove-commitment via chat yet, and no direct
-  (non-chat) edit UI for a commitment's time either.
-- General questions about the plan, "why did you schedule X," and requests
-  that aren't clearly one of the four intents above — still get the
-  generic fallback reply, not real handling.
+  move-only — no add/remove-commitment via chat yet. Manual commitments
+  can also be edited outside chat.
+- Questions outside the active week and questions without clear, stored
+  rationale still have limited answers.
 - Work-late and vacation changes outside the active week remain unsupported.
 - `SWAP_ACTIVITIES`, `CHANGE_DURATION`, `SPLIT_ACTIVITY` operation types —
   the AI planner can currently only propose `MOVE_ACTIVITY`, `ADD_ACTIVITY`,
   `REMOVE_ACTIVITY`, `CHANGE_PRIORITY`.
-- Recovery/spacing hard constraints (e.g. "no two hard workouts within 24h")
-  — no `min_spacing`/`recovery` constraint type exists in the schema or
-  engine yet, so the validator can't enforce one.
+- Recovery spacing is enforced for workouts explicitly classified Hard.
+  Activities with legacy exercise names alone are not subject to that rule.
 - **Persisted proposals** — a proposal is ephemeral (computed server-side,
   echoed to the client, re-validated fresh on accept), not stored in a
   `planning_proposals` table with the DRAFT/PENDING_USER/ACCEPTED/...
@@ -98,24 +97,15 @@ vars, checked before any AI call).
 
 ---
 
-# Account deletion is a "request" flow, not real self-service deletion
+# Hosted account-deletion validation
 
-**Where:** `/settings` (`features/settings/`) — `DeleteAccountRequest.tsx`
-records a `deletion_requested_at` timestamp on the user's profile and shows
-a confirmation; nothing actually deletes the account or its data.
+**Where:** `/settings` (`features/settings/`). Self-service deletion is implemented
+and passed local browser tests with disposable accounts.
 
-**What's missing:** real deletion needs `supabase.auth.admin.deleteUser()`,
-which requires a Supabase **service-role** key. This project has none
-configured anywhere (not `.env.local`, not `.env.example`, not referenced by
-any existing `lib/supabase/` client — all anon-key only). Every planning/
-onboarding/calendar table already cascades from `auth.users(id) on delete
-cascade`, so once a service-role-backed admin client actually deletes the
-`auth.users` row, cleanup is automatic — no per-table deletes needed. The
-remaining work is a deliberate decision to provision
-`SUPABASE_SERVICE_ROLE_KEY` (Supabase dashboard → project settings → API)
-and add it to `.env.local` + Vercel, plus a new server-only admin client
-(never exposed to the browser) to call it from. Until then, deletion
-requests need a human to act on them manually.
+**Still deferred:** Hosted staging testing needs the server-only
+`SUPABASE_SERVICE_ROLE_KEY`. Calendar-connected accounts remain blocked while
+automatic revocation is disabled. See [account-deletion.md](account-deletion.md)
+and [session-handoff.md](session-handoff.md).
 
 ---
 

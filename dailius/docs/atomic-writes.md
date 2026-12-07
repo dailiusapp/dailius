@@ -31,6 +31,28 @@ filtering, and user-visible error behavior. Failed sync still allows generation
 from the previously stored calendar. There is no fallback to individual writes
 when an RPC is unavailable or fails.
 
+## Hosted migration record — 2026-12-07
+
+The following five SQL scripts were applied together on the shared Dailius
+Supabase database, recorded as `20261207225723` (`integrate_dailius_issues_3_7_9_11`):
+
+- `20261107030000_generation_request_replay.sql`
+- `20261108070000_confirm_unavailability.sql`
+- `20261108090000_workout_and_protected_rules.sql`
+- `20261108110000_guard_connected_account_deletion.sql`
+- `20261108110100_clear_revoked_calendar_connection.sql`
+
+Verified the expected columns, RPCs, index, and deletion guard. The five source
+files do not appear as separate history entries on this database. The hosted
+ledger was empty before this release despite the prerequisite schema being
+present. **Do not rerun these five scripts, push all migrations, or repair the
+ledger blindly.** Reconcile the migration history against the actual schema
+first. Other environments need separate verification; local disposable setups
+still use the checked-in SQL files.
+
+See the [PR #14 rollout record](https://github.com/dailiusapp/dailius/pull/14#issuecomment-7498801307)
+and [session-handoff.md](session-handoff.md).
+
 ## Generation request replay
 
 Apply `20261107030000_generation_request_replay.sql` after the time-rule migration

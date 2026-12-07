@@ -1,128 +1,34 @@
-# Session handoff — 2026-11-07
+# Session handoff — 2026-12-07
 
-Read this before continuing work. The user has stopped for the day. This file is
-project memory and a handoff, not authorization to commit, push, or deploy.
+Project context only; this is not authorization to push, deploy, or run SQL.
 
-## Current state
+## Verified staging release
 
-- Repository: `/workspaces/dailius`; application: `dailius/`.
-- Branch: `staging`.
-- Last task #1 commit: `f7101cd` — Make plan generation onboarding and calendar writes atomic.
-- The user subsequently requested committing and pushing all task #2 changes and
-  these handoff notes to `staging`. Use `git log -1` and remote status to identify
-  and verify the resulting commit; Vercel deployment is not yet confirmed.
-- Task #1 is committed and pushed. The user confirmed both its Supabase migrations
-  were executed and both application changes went live on Vercel staging.
-- Task #2 is implemented and validated. Its code, migration, tests, and notes
-  are included in the commit containing this handoff update. Its application
-  changes have not yet been reported deployed.
-- The user confirmed task #2's migration was executed in Supabase. This was a user
-  report, not a direct inspection of the hosted database or migration history.
-- Live staging smoke tests have not been reported completed. Do not describe the
-  live user flows as verified solely from local tests or deployment confirmation.
+- [PR #14](https://github.com/dailiusapp/dailius/pull/14) merged into `staging` at `4142289916791654270ecca04577e13d0485b94e`. The [staging deployment](https://dailius-git-staging-dailius.vercel.app) was ready and its login page responded. The release did not change `main`.
+- [GitHub CI](https://github.com/dailiusapp/dailius/actions/runs/47941555818) passed 162 unit tests (one skipped), the PostgreSQL migration/rollback/concurrency checks, and the first-user Chromium suite. ESLint and TypeScript passed locally. The browser suite uses disposable accounts and fixtures; a passing build does not mean every hosted feature has been exercised.
+- Vercel Preview and Production share the hosted Supabase database. The five release scripts were approved for and applied to it in one migration, `20261207225723` (`integrate_dailius_issues_3_7_9_11`), and the resulting schema was verified. See [atomic-writes.md](atomic-writes.md) before changing migration history.
 
-## Work completed today
+## Ready for review
 
-### Task #1 — atomic writes
+| Issue | What to check |
+| --- | --- |
+| [#3](https://github.com/dailiusapp/dailius/issues/3) | A reload or lost response can recover the same weekly-generation result without a duplicate plan. A deliberate regeneration is still possible. |
+| [#4](https://github.com/dailiusapp/dailius/issues/4) | Browser CI covers registration confirmation, resumed onboarding, generation/retry, and rejecting and accepting a replan. |
+| [#7](https://github.com/dailiusapp/dailius/issues/7) | Preview a work-late or vacation change for the active week; rejection changes nothing and acceptance is saved atomically. |
+| [#8](https://github.com/dailiusapp/dailius/issues/8) | Ask a supported active-week planning question; the answer uses the signed-in user's plan and makes no schedule changes. |
+| [#9](https://github.com/dailiusapp/dailius/issues/9) | Configure protected windows and check elapsed recovery between explicitly classified Hard workouts. |
 
-1. `66ddad4` — Make replan acceptance atomic and document project architecture.
-   `confirmReplan` now persists priorities, activity placements, commitment moves,
-   and removals in one `confirm_replan` RPC transaction with ownership checks/RLS.
-   Migration: `20261107000000_atomic_confirm_replan.sql`.
-2. `f7101cd` — Make plan generation onboarding and calendar writes atomic.
-   `replace_weekly_plan`, `complete_onboarding`, and
-   `replace_google_calendar_events` make each operation transactional. Onboarding
-   retries are idempotent; concurrent initial generation cannot create two active
-   plans through the new RPC. Locked blocks survive regeneration.
-   Migration: `20261107010000_atomic_planning_onboarding_calendar.sql`.
+All five issues are in GitHub's native **In review** status, with testing steps in the issue comments. Use disposable accounts for tests that change data.
 
-Calendar sync, onboarding, and initial plan generation are separate transactions;
-a successful earlier operation remains saved if a later operation fails. Full
-snapshot concurrency across all schedule editors and proposal idempotency are
-not implemented. Details: `atomic-replan.md` and `atomic-writes.md`.
+## Hosted tests deferred
 
-### Task #2 — scheduling and timezone consistency
+- [#6 — Google Calendar import](https://github.com/dailiusapp/dailius/issues/6): Code is deployed and fixture tests passed. For hosted testing, configure a Calendar OAuth web client and set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `APP_URL` in Vercel **Preview → staging**. Set `APP_URL` to `https://dailius-git-staging-dailius.vercel.app` and register `https://dailius-git-staging-dailius.vercel.app/auth/google/callback` as the authorized redirect URI. Redeploy staging after configuration. Use a fresh disposable Dailius login and a Google test account with synthetic events. A regular Dailius login on staging can replace that same user's live Calendar connection in the shared database.
+- [#11 — Account deletion](https://github.com/dailiusapp/dailius/issues/11): Code and schema are deployed and the isolated browser flow passed locally. Hosted testing still needs the server-only `SUPABASE_SERVICE_ROLE_KEY` on the staging preview. Never use a real account for a deletion test. Keep Calendar revocation disabled until the Google OAuth project is verified as dedicated to Dailius Calendar. See [account-deletion.md](account-deletion.md).
 
-The user requested a plan before implementation and clarification instead of
-assumptions. All of the following decisions were explicitly confirmed:
+Neither #6 nor #11 was moved to In review. Do not put credentials in Markdown or commits.
 
-- **1A:** An explicit workout time overrides the exercise cutoff. Other hard
-  constraints still apply.
-- **2A:** Profile timezone governs the planning week and calendar event times;
-  UTC is the fallback when it is missing.
-- **3A:** Reject nonexistent times; ask which occurrence for repeated times.
-- **4A:** Include timed overnight events and block their occupied time on each day.
-- Recurring activities **save the earlier/later preference on the activity**
-  after a choice, rather than asking again each affected week (follow-up B).
-- Durations mean **actual elapsed minutes**, including across clock changes
-  (follow-up A).
+## Resume notes
 
-Task #2 implementation:
-
-- Shared strict local-time conversion and local-week boundaries in `dateUtils.ts`.
-- Engine placement, validation, calendar loading/sync, and manual commitment edits
-  follow the confirmed rules. Absolute endpoints distinguish repeated occurrences
-  and preserve real durations; no automatic shift of nonexistent exact times.
-- Calendar reads use overlap bounds and profile-clock daily segments, retaining
-  events starting before the week and timed events crossing midnight.
-- Repeated-time prompts in generation, onboarding, activity forms, chat acceptance,
-  and manual commitment editing. Saved activity preferences are editable.
-- Exact endpoints and choices persist atomically with the plan; locked endpoints
-  survive regeneration. Calendar replacement now deletes overlapping imports.
-- New migration: `20261107020000_align_planning_time_rules.sql` — **user reports
-  executed already**. Requires migration-first deployment; keeps existing RPC
-  signatures and legacy rows compatible.
-- New implementation/rollout reference: `planning-time-rules.md`.
-
-Key helpers: `scheduleTimes.ts`, `elapsedTime.ts`, `commitmentSegments.ts`, and
-`TimeOccurrenceChoices.tsx`. The task #2 commit includes its new helper files, migration, tests, and
-documentation.
-
-## Verification at stop
-
-- `npm test`: **102 tests passed across 15 files**.
-- `npm run lint`: passed without warnings.
-- `npx tsc --noEmit`: passed.
-- `bash supabase/tests/run-confirm-replan.sh`: passed against disposable
-  PostgreSQL 17 with all migrations. Includes real rollback, RLS/ownership,
-  concurrent onboarding/initial generation, saved DST choices, exact endpoints,
-  locked carryover, and overlapping overnight import replacement.
-- Targeted date/time/query/calendar tests also passed with `TZ=Pacific/Honolulu`:
-  **24 tests across 4 files**, verifying independence from the server timezone.
-- `git diff --check`: passed.
-- No production build, browser smoke test, live Google/OpenAI call, or direct
-  hosted database verification was performed for task #2.
-
-Test runner requires Docker and Python 3 and removes its disposable database on
-exit. Git metadata writes and external network operations need escalation in this
-workspace; earlier authorized commits/pushes were performed with escalation.
-
-## Resume point and remaining backlog
-
-After verifying the requested commit/push completed, check Vercel staging
-deployment and perform the smoke checks in `planning-time-rules.md`. No need to
-reimplement task #2 or rerun the SQL blindly. Confirm the actual working
-tree/branch and remote status before continuing.
-
-Original remaining tasks after task #2:
-
-3. Finish AI usage controls: intent classification and onboarding calls included;
-   limits enforced across concurrent requests.
-4. Expand conversational support: work-late requests and questions explaining
-   scheduling decisions.
-5. Persist chat and proposals across refreshes and return visits.
-
-Keep these separate from the completed atomic-write and time-rule work. All-day
-calendar events, Google pagination, historical data repair, and full concurrency
-control remain outside the implemented scope. Overnight occupancy is supported;
-automatic moves of overnight manual commitments still depend on the existing
-single-day activity placer finding a whole placement.
-
-## Collaboration preferences
-
-- Plan changes before implementation and ask about unclear product behavior.
-- Do not silently assume answers to unresolved choices.
-- Keep the user posted on meaningful progress and verification results.
-- Clearly distinguish local implementation, migration applied, commit/push,
-  deployment, and live validation. Do not mark a task deployed merely because
-  its migration was executed.
+- [#12 — AI usage limits and cost accounting](https://github.com/dailiusapp/dailius/issues/12) is outside this release. Use GitHub issues for the current backlog.
+- Calendar sync, onboarding, and generation remain separate transactions. The time-zone and DST decisions are in [planning-time-rules.md](planning-time-rules.md).
+- Ask before choosing unclear product behavior. Distinguish local implementation, verification, migration, deployment, and hosted tests. Use lighter Codex models for routine changes and higher effort for difficult planning or debugging.

@@ -52,10 +52,9 @@ transaction, including records starting in the preceding week.
 
 ## Migration and rollout
 
-As of the 2026-11-07 handoff, the user reports this migration executed in
-Supabase. The user subsequently requested committing and pushing all application
-changes to staging. Vercel deployment confirmation and live smoke checks remain
-pending. See `session-handoff.md`.
+The prerequisite time-rule columns and constraint were confirmed on the shared
+Dailius Supabase database on 2026-12-07. The combined application was deployed to
+staging. See [session-handoff.md](session-handoff.md) for the current review status.
 
 Apply `supabase/migrations/20261107020000_align_planning_time_rules.sql` before
 deploying the application. It adds nullable `activities.time_occurrence`, and
@@ -100,8 +99,10 @@ fully represented regardless of whether a move is possible.
 
 ### Protected windows and workout recovery (issue #9)
 
-Apply migration `20261108090000_workout_and_protected_rules.sql` before the
-application update. Existing exercise names retain their exercise cutoff and
+Migration `20261108090000_workout_and_protected_rules.sql` is part of the applied
+shared-database release `20261207225723`; see [atomic-writes.md](atomic-writes.md).
+For a fresh environment, apply it before deploying the application update.
+Existing exercise names retain their exercise cutoff and
 balancing behavior. Only an activity explicitly marked Hard participates in
 recovery. Settings and onboarding default to 24 elapsed hours between the end
 of one Hard workout and the start of another. The boundary is inclusive.
