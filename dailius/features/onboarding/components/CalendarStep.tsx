@@ -1,5 +1,6 @@
 "use client";
 
+import { calendarSyncMessages, type CalendarSyncAction } from "@/features/calendar/syncMessages";
 import { useState } from "react";
 import { CalendarIcon } from "@/components/landing/icons";
 import { PrimaryButton, SecondaryButton } from "./buttons";
@@ -11,7 +12,7 @@ export function CalendarStep({
   onNext,
 }: {
   connected: boolean;
-  error: boolean;
+  error?: CalendarSyncAction;
   onNext: () => void;
 }) {
   const [skipped, setSkipped] = useState(false);
@@ -25,7 +26,7 @@ export function CalendarStep({
       <div className="space-y-3">
         {error ? (
           <p className="rounded-xl border border-red-200 bg-red-50 px-5 py-4 text-sm text-red-700">
-            We couldn&apos;t connect your Google Calendar. Please try again.
+            {calendarSyncMessages[error]}
           </p>
         ) : null}
 
@@ -42,11 +43,11 @@ export function CalendarStep({
                 ) : null}
               </div>
               <p className="mt-1 text-sm text-gray-500">
-                {connected ? "Connected — we imported this week's events." : "Import this week's events automatically."}
+                Import timed events from your primary calendar for this week. All-day events are excluded.
               </p>
             </div>
           </div>
-          {connected ? (
+          {connected && error !== "reconnect" ? (
             <span className="shrink-0 rounded-full bg-green-50 px-4 py-2 text-sm font-semibold text-green-700">
               Connected
             </span>
@@ -59,7 +60,7 @@ export function CalendarStep({
                 window.location.assign("/auth/google");
               }}
             >
-              {connecting ? "Connecting…" : "Connect"}
+              {connecting ? "Connecting…" : connected ? "Reconnect" : "Connect"}
             </SecondaryButton>
           )}
         </div>

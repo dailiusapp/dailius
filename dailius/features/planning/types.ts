@@ -3,6 +3,7 @@ export type ScheduledBlockStatus = "scheduled" | "completed" | "missed" | "cance
 export type WeeklyPlanStatus = "draft" | "active" | "archived";
 
 export type ScheduledBlock = {
+  locked?: boolean;
   id: string;
   activityId: string;
   activityName: string;
@@ -20,7 +21,7 @@ export type ScheduledBlock = {
 // 20260807000000_create_calendar_integration_schema.sql). Only "Manual" and
 // "Google Calendar" are ever actually written today; the other two are
 // reserved schema values.
-export type CommitmentSource = "Manual" | "Google Calendar" | "Apple Calendar" | "Outlook";
+export type CommitmentSource = "Unavailability" | "Manual" | "Google Calendar" | "Apple Calendar" | "Outlook";
 
 // Display shape for a commitment on the weekly plan — read-only from the
 // planner's perspective (imported from Google Calendar, or eventually
@@ -51,7 +52,7 @@ export type ScheduleTimeChoice = { activityId: string; activityName: string; dat
 
 export type GeneratePlanResult =
   | { ok: true; weeklyPlanId: string; blocksPlaced: number }
-  | { ok: false; message: string; timeChoices?: ScheduleTimeChoice[] };
+  | { ok: false; message: string; timeChoices?: ScheduleTimeChoice[]; staleRequest?: boolean };
 
 // --- Pure engine input/output types (no Supabase shapes leak in here) ---
 
@@ -74,6 +75,7 @@ export type GoalInput = {
 };
 
 export type ActivityInput = {
+  workoutKind?: import("@/features/planning/services/workoutRules").WorkoutKind | null;
   id: string;
   name: string;
   defaultDurationMinutes: number | null;
@@ -128,6 +130,7 @@ export type CommitmentInput = {
 };
 
 export type EngineInput = {
+  recoveryHistory?: import("./services/workoutRules").WorkoutInterval[];
   timezone?: string;
   today: Date;
   goals: GoalInput[];
@@ -163,6 +166,7 @@ export type ScheduledBlockDraft = {
 };
 
 export type EngineResult = {
+  ruleWarnings?: string[];
   weekStart: string;
   blocks: ScheduledBlockDraft[];
   unplacedCount: number;
@@ -193,7 +197,10 @@ export type PlanningOperation =
   // buildPlanningContext.ts).
   | { type: "MOVE_COMMITMENT"; commitmentId: string; targetDate: string };
 
+export type UnavailabilityTrigger = { type: "UNAVAILABILITY"; title: "Work late" | "Vacation"; start: string; end: string; label: string };
+
 export type PlanningTrigger =
+  | UnavailabilityTrigger
   | { type: "MISSED_ACTIVITY"; blockId: string }
   | { type: "FUTURE_MOVE"; blockId: string; targetDayLabel: string | null }
   | { type: "PRIORITY_CHANGE"; goalId: string; newPriority: GoalPriority }
@@ -201,6 +208,7 @@ export type PlanningTrigger =
   | { type: "UNKNOWN" };
 
 export type ViolationType =
+  | "MINIMUM_RECOVERY"
   | "TIME_CONFLICT"
   | "PROTECTED_TIME"
   | "AVAILABILITY"

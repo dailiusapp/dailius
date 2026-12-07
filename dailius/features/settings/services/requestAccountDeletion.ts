@@ -1,25 +1,37 @@
-"use server";
+// Called only by the Settings server action.
 
-import { revalidatePath } from "next/cache";
-import { requireUser } from "@/features/auth/services/requireUser";
-import { createClient } from "@/lib/supabase/server";
-import type { RequestAccountDeletionResult } from "../types";
+import { revokeCalendarForDeletion } from "./revokeCalendarForDeletion";
+import { deleteAuthUser } from "@/lib/supabase/deleteAuthUser";
+import { verifyDeletionIntent } from "./verifyDeletionIntent";
 
-export async function requestAccountDeletion(): Promise<RequestAccountDeletionResult> {
-  const user = await requireUser();
-  const supabase = await createClient();
+const UNKNOWN = "We couldn't confirm whether deletion finished. Sign in again to check your account.";
 
-  const requestedAt = new Date().toISOString();
-  const { error } = await supabase
-    .from("profiles")
-    .update({ deletion_requested_at: requestedAt })
-    .eq("id", user.id);
+export async function requestAccountDeletion(password: string, confirmation: string) {
+  let revoked = false;
+  const uncertain = () => revoked ? "Google confirmed revocation. " + UNKNOWN : UNKNOWN;
+  try {
+    const intent = await verifyDeletionIntent(password, confirmation);
+    if (!intent.ok) return intent;
+    const { client, userId } = intent;
+    const connection = await client.from("google_calendar_connections").select("user_id")
+      .eq("user_id", userId).maybeSingle();
+    if (connection.error) return {ok:false, message:"Could not check your Calendar connection. Your account has not been deleted."};
+    if (connection.data) {
+      const message = await revokeCalendarForDeletion(client,userId);
+      if (message) return {ok:false,message};
+      revoked = true;
+    }
 
-  if (error) {
-    return { ok: false, message: "Something went wrong submitting that request. Please try again." };
+    const { error } = await deleteAuthUser(userId);
+    if (error) return {ok:false, message:uncertain()};
+
+    // Auth deletion is complete even if browser-session cleanup fails.
+    try {
+      const signedOut = await client.auth.signOut({scope:"local"});
+      if (!signedOut.error) return {ok:true, cleanupComplete:true, message:"Your Dailius account has been deleted."};
+    } catch { /* Report the separate cleanup outcome below. */ }
+    return {ok:true, cleanupComplete:false, message:"Your account was deleted. Close this tab to finish leaving Dailius."};
+  } catch {
+    return {ok:false, message:uncertain()};
   }
-
-  revalidatePath("/settings");
-
-  return { ok: true, requestedAt };
 }

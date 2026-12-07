@@ -1,3 +1,4 @@
+import { calendarSyncMessages } from "@/features/calendar/syncMessages";
 import type { Metadata } from "next";
 import { requireUser } from "@/features/auth/services/requireUser";
 import { getProfile } from "@/features/auth/services/getProfile";
@@ -16,7 +17,8 @@ export const metadata: Metadata = {
   description: "Your plan for today.",
 };
 
-export default async function DashboardPage() {
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ googleCalendarError?: string }> }) {
+  const { googleCalendarError } = await searchParams;
   const user = await requireUser();
   const profile = await getProfile(user.id);
   const firstName = profile?.fullName.trim().split(" ")[0] || undefined;
@@ -32,6 +34,12 @@ export default async function DashboardPage() {
   return (
     <div className="mx-auto w-full max-w-6xl px-6 py-10 sm:px-8 lg:px-12">
       <WelcomeHeader firstName={firstName} />
+      {googleCalendarError === "synced" && <p role="status">Google Calendar synced. Generate your weekly plan again to use the latest events.</p>}
+      {(googleCalendarError === "retry" || googleCalendarError === "reconnect") && (
+        <p role="alert">{calendarSyncMessages[googleCalendarError]} {googleCalendarError === "reconnect" && (
+          <a href="/auth/google" className="underline">Reconnect Google Calendar</a>
+        )}</p>
+      )}
 
       {!onboardingCompleted ? (
         <div className="mt-8">

@@ -1,3 +1,4 @@
+import { getProfile } from "@/features/auth/services/getProfile";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { requireUser } from "@/features/auth/services/requireUser";
@@ -12,6 +13,9 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const origin = getAppUrl();
 
+  const destination = (await getProfile(user.id))?.onboardingCompleted ? "/dashboard" : "/onboarding";
+  const returnTo = (status?: string) => NextResponse.redirect(origin + destination + (status ? "?googleCalendarError=" + status : ""));
+
   const code = searchParams.get("code");
   const state = searchParams.get("state");
 
@@ -20,7 +24,7 @@ export async function GET(request: Request) {
   cookieStore.delete(STATE_COOKIE);
 
   if (!code || !state || !storedState || state !== storedState) {
-    return NextResponse.redirect(`${origin}/onboarding?googleCalendarError=1`);
+    return returnTo("reconnect");
   }
 
   try {
@@ -44,11 +48,11 @@ export async function GET(request: Request) {
     });
     if (error) throw error;
 
-    await syncGoogleCalendarEvents(user.id);
-  } catch (error) {
-    console.error("Failed to complete Google Calendar connection:", error);
-    return NextResponse.redirect(`${origin}/onboarding?googleCalendarError=1`);
+    const sync = await syncGoogleCalendarEvents(user.id);
+    if (!sync.ok) return returnTo(sync.action);
+  } catch {
+    return returnTo("reconnect");
   }
 
-  return NextResponse.redirect(`${origin}/onboarding`);
+  return returnTo(destination === "/dashboard" ? "synced" : undefined);
 }

@@ -9,6 +9,7 @@ export type GoalSelection = {
 };
 
 export type RecurringActivitySelection = {
+  workoutKind?: import("@/features/planning/services/workoutRules").WorkoutKind | null;
   key: string;
   label: string;
   name: string;
@@ -31,6 +32,8 @@ export type Availability = {
 };
 
 export type Preferences = {
+  windows?: Record<string, import("@/features/planning/services/protectedWindows").ProtectedWindow>;
+  recoveryHours?:number;
   avoidSchedulingAfter: string | null;
   protectedTimes: string[];
   preferredWorkoutLengthMinutes: number | null;

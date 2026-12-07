@@ -10,6 +10,8 @@ import type { Goal } from "@/features/goals/types";
 import { toISODate } from "@/features/planning/services/dateUtils";
 import { createActivity } from "../services/createActivity";
 import type { ActivityFieldErrors, FrequencyMode } from "../types";
+import { WorkoutKindField } from "@/features/activities/components/WorkoutKindField";
+import type { WorkoutKind } from "@/features/planning/services/workoutRules";
 import { FixedTimeFields } from "./FixedTimeFields";
 
 const DURATION_OPTIONS = [15, 30, 45, 60, 90];
@@ -44,6 +46,7 @@ export function AddActivityForm({ initialGoals }: { initialGoals: Goal[] }) {
   const [goalIds, setGoalIds] = useState<string[]>([]);
   const [oneTimeDate, setOneTimeDate] = useState<string | null>(DEFAULTS.oneTimeDate);
   const [timeOccurrence, setTimeOccurrence] = useState<"earlier" | "later" | null>(null);
+  const [workoutKind, setWorkoutKind] = useState<WorkoutKind | null>(null);
   const [fixedStartTime, setFixedStartTime] = useState<string | null>(DEFAULTS.fixedStartTime);
   // Safari doesn't reliably fire onChange/input for a native <input
   // type="date"> when a value is picked via the OS-level picker UI, so React
@@ -83,6 +86,7 @@ export function AddActivityForm({ initialGoals }: { initialGoals: Goal[] }) {
     setFlexible(DEFAULTS.flexible);
     setGoalIds([]);
     setOneTimeDate(DEFAULTS.oneTimeDate);
+    setWorkoutKind(null);
     setFixedStartTime(DEFAULTS.fixedStartTime);
     setTimeOccurrence(null);
   }
@@ -131,7 +135,7 @@ export function AddActivityForm({ initialGoals }: { initialGoals: Goal[] }) {
       flexible,
       goalIds,
       oneTimeDate: dateValue,
-      fixedStartTime,
+      workoutKind, fixedStartTime,
       timeOccurrence,
     });
     setIsSubmitting(false);
@@ -282,6 +286,7 @@ export function AddActivityForm({ initialGoals }: { initialGoals: Goal[] }) {
         )}
       </div>
 
+      <WorkoutKindField value={workoutKind} onChange={setWorkoutKind} />
       <FixedTimeFields
         timeOccurrence={timeOccurrence}
         onOccurrenceChange={setTimeOccurrence}

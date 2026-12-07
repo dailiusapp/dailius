@@ -159,6 +159,13 @@ export function weekBounds(weekStart: string, timezone: string) {
   return { start: localDayStart(weekStart, timezone), end: localDayStart(weekEnd, timezone) };
 }
 
+function planningInstant(): string {
+  if (process.env.NODE_ENV === "development" && process.env.DAILIUS_TEST_PLANNING_INSTANT) {
+    return process.env.DAILIUS_TEST_PLANNING_INSTANT;
+  }
+  return new Date().toISOString();
+}
+
 // Returns a Date whose local-getter-read calendar date (year/month/day)
 // matches "today" in the given IANA timezone — a drop-in replacement for
 // `new Date()` at every call site that only ever reads the date portion
@@ -166,14 +173,14 @@ export function weekBounds(weekStart: string, timezone: string) {
 // server's own timezone instead of the user's. Falls back explicitly to
 // UTC when no timezone has been captured yet for this user.
 export function todayInTimezone(timezone: string | null): Date {
-  const { date } = instantToLocalDateTime(new Date().toISOString(), timezone ?? "UTC");
+  const { date } = instantToLocalDateTime(planningInstant(), timezone ?? "UTC");
   return parseISODate(date);
 }
 
 // Same idea as `todayInTimezone`, for call sites that need the current
 // wall-clock time ("HH:MM") rather than the date.
 export function currentTimeInTimezone(timezone: string | null): string {
-  return instantToLocalDateTime(new Date().toISOString(), timezone ?? "UTC").time;
+  return instantToLocalDateTime(planningInstant(), timezone ?? "UTC").time;
 }
 
 export function formatClockTime(time: string): string {

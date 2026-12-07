@@ -47,3 +47,14 @@ failed = next(r for r in results if r.returncode)
 assert "Active plan changed during generation" in failed.stderr, failed.stderr
 assert checked(f"select count(*) from public.weekly_plans where user_id='{user_id}' and status='active';").strip() == "1"
 print("atomic writes: concurrent onboarding and initial plan creation checks passed")
+
+active_id = checked(f"select id from public.weekly_plans where user_id='{user_id}' and status='active'").strip()
+request_id = "00000000-1111-4000-8000-000000000001"
+replace = f"select plan_id from public.replace_weekly_plan('2026-11-02','{active_id}','{{}}','[]','[]','{request_id}');"
+with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+    results = list(pool.map(sql, [prefix + replace + "select pg_sleep(1); commit;"] * 2))
+assert all(r.returncode == 0 for r in results), [r.stderr for r in results]
+receipt = checked(f"select id from public.weekly_plans where user_id='{user_id}' and generation_request_id='{request_id}'").strip()
+assert receipt and all(receipt in r.stdout.splitlines() for r in results)
+assert checked(f"select count(*) from public.weekly_plans where user_id='{user_id}'").strip() == "2"
+print("concurrent same-key replacement returned one plan to both sessions")

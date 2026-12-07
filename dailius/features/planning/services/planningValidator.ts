@@ -1,7 +1,8 @@
+import { isExercise as exerciseClass, workoutInterval, recoveryConflict } from "./workoutRules";
 import { occupiedSegments } from "./elapsedTime";
 import { commitmentSegments } from "./commitmentSegments";
 import type { EngineInput, ScheduledBlockDraft, Violation } from "../types";
-import { EXERCISE_ACTIVITY_NAMES, computeFreeBlocksForWeek, seedExistingBookings, instantRangeIsFree } from "./engine";
+import { computeFreeBlocksForWeek, seedExistingBookings, instantRangeIsFree } from "./engine";
 import { getWeekStart, toISODate, timeToMinutes } from "./dateUtils";
 
 export type ValidationResult = { valid: true } | { valid: false; violations: Violation[] };
@@ -83,7 +84,8 @@ export function validateSchedule(resultingBlocks: ScheduledBlockDraft[], input: 
 
   for (const block of sortedBlocks) {
     const day = days.find((d) => d.date === block.scheduledDate);
-    const isExercise = EXERCISE_ACTIVITY_NAMES.has(block.activityName.trim().toLowerCase());
+    const activity = input.activities.find(a => a.id === block.activityId);
+    const isExercise = !block.commitmentId && exerciseClass(block.activityName, activity?.workoutKind);
     const occupied = block.startInstant && block.endInstant
       ? occupiedSegments(block.startInstant, block.endInstant, input.timezone ?? "UTC") : [];
     const start = occupied.length === 1 ? timeToMinutes(occupied[0].startTime) : timeToMinutes(block.startTime);
@@ -101,7 +103,14 @@ export function validateSchedule(resultingBlocks: ScheduledBlockDraft[], input: 
       continue;
     }
 
-    const activity = input.activities.find((candidate) => candidate.id === block.activityId);
+    if (!block.commitmentId && activity?.workoutKind === "hard") {
+      const interval = workoutInterval(block, day.timezone);
+      if (!interval || day.recovery.workouts.some(other => recoveryConflict(interval,other,day.recovery.hours))) {
+        violations.push({type:"MINIMUM_RECOVERY", activityName:block.activityName, date:block.scheduledDate,
+          detail:"Hard workouts require " + day.recovery.hours + " elapsed hours from end to start."});
+      }
+      if (interval) day.recovery.workouts.push(interval);
+    }
     if (!block.commitmentId && activity?.fixedStartTime && activity.fixedStartTime !== block.startTime) {
       violations.push({ type: "FIXED_TIME", activityName: block.activityName,
         detail: `Must start at its explicit time ${activity.fixedStartTime}.`, date: block.scheduledDate });

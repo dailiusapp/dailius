@@ -18,6 +18,7 @@ export type CreateActivityInput = {
   // not at all. When null, placement falls back to preferredTimeOfDay as
   // before.
   fixedStartTime: string | null;
+  workoutKind?: import("@/features/planning/services/workoutRules").WorkoutKind | null;
   timeOccurrence?: "earlier" | "later" | null;
 };
 
@@ -48,6 +49,7 @@ export type ActivityForEdit = {
   goalIds: string[];
   oneTimeDate: string | null;
   fixedStartTime: string | null;
+  workoutKind?: import("@/features/planning/services/workoutRules").WorkoutKind | null;
   timeOccurrence?: "earlier" | "later" | null;
 };
 
@@ -71,6 +73,7 @@ export type UpdateActivityInput = {
   goalIds: string[];
   oneTimeDate: string | null;
   fixedStartTime: string | null;
+  workoutKind?: import("@/features/planning/services/workoutRules").WorkoutKind | null;
   timeOccurrence?: "earlier" | "later" | null;
 };
 

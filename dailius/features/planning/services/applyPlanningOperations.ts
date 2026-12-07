@@ -1,8 +1,9 @@
+import { isExercise } from "./workoutRules";
 import { occupiedSegments } from "./elapsedTime";
 import { commitmentSegments } from "./commitmentSegments";
 import type { TimeChoices } from "./scheduleTimes";
 import type { ActivityInput, CommitmentInput, EngineInput, GoalPriority, PlanningOperation, ScheduledBlock, ScheduledBlockDraft } from "../types";
-import { EXERCISE_ACTIVITY_NAMES, computeFreeBlocksForWeek, placeOccurrence, prioritizeActivities, seedExistingBookings } from "./engine";
+import { computeFreeBlocksForWeek, placeOccurrence, prioritizeActivities, seedExistingBookings } from "./engine";
 import { dayOfWeekLabel, getWeekStart, parseISODate, timeToMinutes, toISODate } from "./dateUtils";
 
 export type ApplyOperationsResult =
@@ -70,7 +71,7 @@ export function applyPlanningOperations(
   seedExistingBookings(days, untouchedBlocks.flatMap((block) => {
     const ranges = block.startInstant && block.endInstant
       ? occupiedSegments(block.startInstant, block.endInstant, input.timezone ?? "UTC") : [block];
-    return ranges.map((range) => ({ ...range, startInstant: block.startInstant, endInstant: block.endInstant, isExercise: EXERCISE_ACTIVITY_NAMES.has(block.activityName.trim().toLowerCase()) }));
+    return ranges.map((range) => ({ ...range, startInstant: block.startInstant, endInstant: block.endInstant, isExercise: isExercise(block.activityName,activitiesById.get(block.activityId)?.workoutKind), hard: activitiesById.get(block.activityId)?.workoutKind === "hard" }));
   }));
   seedExistingBookings(
     days,

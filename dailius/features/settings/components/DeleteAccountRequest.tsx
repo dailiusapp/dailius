@@ -1,113 +1,41 @@
 "use client";
 
-import { useState } from "react";
-import { requestAccountDeletion } from "../services/requestAccountDeletion";
-import { cancelAccountDeletion } from "../services/cancelAccountDeletion";
+import { useState, type FormEvent } from "react";
+import { deleteAccount } from "../services/deleteAccount";
 
-export function DeleteAccountRequest({ initialRequestedAt }: { initialRequestedAt: string | null }) {
-  const [requestedAt, setRequestedAt] = useState(initialRequestedAt);
-  const [confirming, setConfirming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+export function DeleteAccountRequest() {
+  const [open,setOpen] = useState(false);
+  const [pending,setPending] = useState(false);
+  const [result,setResult] = useState<{ok:boolean;message:string} | null>(null);
 
-  async function handleRequest() {
-    setIsSubmitting(true);
-    setError(null);
-    const result = await requestAccountDeletion();
-    setIsSubmitting(false);
-
-    if (!result.ok) {
-      setError(result.message);
-      return;
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    setPending(true);
+    setResult(null);
+    try {
+      const response = await deleteAccount(String(data.get("password") ?? ""),String(data.get("confirmation") ?? ""));
+      form.reset();
+      setResult(response);
+    } catch {
+      form.reset();
+      setResult({ok:false,message:"We couldn't confirm whether deletion finished. Sign in again to check your account."});
+    } finally {
+      setPending(false);
     }
-
-    setRequestedAt(result.requestedAt);
-    setConfirming(false);
   }
 
-  async function handleCancel() {
-    setIsSubmitting(true);
-    setError(null);
-    const result = await cancelAccountDeletion();
-    setIsSubmitting(false);
-
-    if (!result.ok) {
-      setError(result.message);
-      return;
-    }
-
-    setRequestedAt(null);
-  }
-
-  if (requestedAt) {
-    const formatted = new Date(requestedAt).toLocaleDateString(undefined, {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    });
-
-    return (
-      <div className="space-y-3">
-        {error ? (
-          <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-            {error}
-          </p>
-        ) : null}
-        <p className="text-sm text-gray-600">
-          Deletion requested on {formatted}. We&apos;ll be in touch before anything is removed.
-        </p>
-        <button
-          type="button"
-          disabled={isSubmitting}
-          onClick={handleCancel}
-          className="text-sm font-medium text-navy underline underline-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {isSubmitting ? "Cancelling..." : "Cancel request"}
-        </button>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-3">
-      {error ? (
-        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
-        </p>
-      ) : null}
-      <p className="text-sm text-gray-600">
-        This permanently deletes your account and all its data — plans, goals, activities, and calendar
-        connections. We&apos;ll process the request; this isn&apos;t instant.
-      </p>
-      {confirming ? (
-        <div className="flex items-center gap-3">
-          <span className="text-sm font-medium text-red-700">Are you sure?</span>
-          <button
-            type="button"
-            disabled={isSubmitting}
-            onClick={handleRequest}
-            className="text-sm font-medium text-red-600 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {isSubmitting ? "Submitting..." : "Confirm"}
-          </button>
-          <button
-            type="button"
-            disabled={isSubmitting}
-            onClick={() => setConfirming(false)}
-            className="text-sm font-medium text-gray-500 hover:text-navy disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            Cancel
-          </button>
-        </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setConfirming(true)}
-          className="rounded-full border border-red-300 bg-red-50 px-4 py-2 text-sm font-semibold text-red-700 transition-colors hover:border-red-400 hover:bg-red-100"
-        >
-          Request Account Deletion
-        </button>
-      )}
-    </div>
-  );
+  if (result?.ok) return <div role="status"><p>{result.message}</p><a className="underline" href="/login">Return to sign in</a></div>;
+  return <div className="space-y-3 text-sm">
+    <p>Deleting your account immediately and permanently removes your Dailius profile, plans, activities and planning history. For a connected Google Calendar, deletion requires revoking Dailius’s access. Your Google events stay in your calendar. A separate waitlist signup stays subscribed.</p>
+    {result && <p role="alert">{result.message}</p>}
+    {open ? <form className="space-y-3" onSubmit={submit}>
+      <label className="block">Current password <input required type="password" name="password" autoComplete="current-password" className="rounded border p-2" /></label>
+      <label className="block">Type DELETE to confirm <input required pattern="DELETE" name="confirmation" autoComplete="off" className="rounded border p-2" /></label>
+      <button disabled={pending} className="rounded border px-3 py-2 text-red-700">{pending ? "Deleting…" : "Permanently delete my account"}</button>
+      <button type="button" disabled={pending} className="ml-3 underline" onClick={()=>{setOpen(false);setResult(null);}}>Cancel</button>
+    </form> : <button className="rounded border px-3 py-2 text-red-700" onClick={()=>setOpen(true)}>Delete account</button>}
+  </div>;
 }

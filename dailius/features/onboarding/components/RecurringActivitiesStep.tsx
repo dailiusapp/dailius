@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkoutKindField } from "@/features/activities/components/WorkoutKindField";
 import { useState } from "react";
 import { cn } from "@/lib/cn";
 import type { OnboardingChatMessage, RecurringActivitySelection } from "../types";
@@ -149,6 +150,7 @@ export function RecurringActivitiesStep({
                 <p className="text-sm font-semibold text-navy">{activity.label}</p>
               )}
 
+              <WorkoutKindField value={activity.workoutKind} onChange={workoutKind => update(activity.key,{workoutKind})} />
               <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="block text-sm">
                   <span className="text-gray-600">Duration</span>

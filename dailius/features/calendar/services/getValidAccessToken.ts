@@ -5,7 +5,7 @@ import { refreshAccessToken } from "./googleOAuth";
 // that's valid when read but expired by the time the Calendar API sees it.
 const EXPIRY_BUFFER_MS = 60_000;
 
-export async function getValidAccessToken(userId: string): Promise<string | null> {
+export async function getValidAccessToken(userId: string, deadline: number): Promise<string | null> {
   const supabase = await createClient();
 
   const { data: connection, error } = await supabase
@@ -15,8 +15,7 @@ export async function getValidAccessToken(userId: string): Promise<string | null
     .maybeSingle();
 
   if (error) {
-    console.error("Failed to load Google Calendar connection:", error);
-    return null;
+    throw new Error("Unable to read calendar connection");
   }
   if (!connection) return null;
 
@@ -25,7 +24,7 @@ export async function getValidAccessToken(userId: string): Promise<string | null
     return connection.access_token;
   }
 
-  const refreshed = await refreshAccessToken(connection.refresh_token);
+  const refreshed = await refreshAccessToken(connection.refresh_token, deadline);
 
   const { error: updateError } = await supabase
     .from("google_calendar_connections")
@@ -36,7 +35,7 @@ export async function getValidAccessToken(userId: string): Promise<string | null
     .eq("user_id", userId);
 
   if (updateError) {
-    console.error("Failed to persist refreshed Google access token:", updateError);
+    throw new Error("Unable to save refreshed calendar connection");
   }
 
   return refreshed.accessToken;

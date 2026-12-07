@@ -32,7 +32,7 @@ export async function getPlanForWeek(
   const [blocksRes, commitmentsRes] = await Promise.all([
     supabase
       .from("scheduled_blocks")
-      .select("id, activity_id, scheduled_date, start_time, end_time, status, rationale, start_instant, end_instant, time_occurrence, activities(name)")
+      .select("id, activity_id, scheduled_date, start_time, end_time, locked, status, rationale, start_instant, end_instant, time_occurrence, activities(name)")
       .eq("weekly_plan_id", planRow.id)
       .order("scheduled_date", { ascending: true })
       .order("start_time", { ascending: true }),
@@ -62,6 +62,7 @@ export async function getPlanForWeek(
       scheduledDate: row.scheduled_date,
       startTime: row.start_time.slice(0, 5),
       endTime: row.end_time.slice(0, 5),
+      locked: row.locked,
       status: row.status as ScheduledBlockStatus,
       rationale: row.rationale,
       startInstant: row.start_instant,

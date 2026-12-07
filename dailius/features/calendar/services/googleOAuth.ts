@@ -1,3 +1,4 @@
+import { googleJson } from "./googleRequest";
 import { getGoogleClientId, getGoogleClientSecret } from "./env";
 
 // Plain fetch against Google's REST endpoints rather than the `googleapis`
@@ -40,6 +41,7 @@ type GoogleTokenResponse = {
 
 export async function exchangeCodeForTokens(code: string, redirectUri: string): Promise<GoogleTokens> {
   const response = await fetch(GOOGLE_TOKEN_ENDPOINT, {
+    signal: AbortSignal.timeout(5000),
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -53,7 +55,7 @@ export async function exchangeCodeForTokens(code: string, redirectUri: string): 
 
   const data = (await response.json()) as GoogleTokenResponse;
   if (!response.ok || !data.access_token) {
-    throw new Error(data.error_description ?? data.error ?? "Failed to exchange code for tokens");
+    throw new Error("Google authorization could not be completed");
   }
 
   return {
@@ -63,8 +65,8 @@ export async function exchangeCodeForTokens(code: string, redirectUri: string): 
   };
 }
 
-export async function refreshAccessToken(refreshToken: string): Promise<{ accessToken: string; expiresAt: Date }> {
-  const response = await fetch(GOOGLE_TOKEN_ENDPOINT, {
+export async function refreshAccessToken(refreshToken: string, deadline: number): Promise<{ accessToken: string; expiresAt: Date }> {
+  const data = await googleJson(GOOGLE_TOKEN_ENDPOINT, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -73,11 +75,9 @@ export async function refreshAccessToken(refreshToken: string): Promise<{ access
       refresh_token: refreshToken,
       grant_type: "refresh_token",
     }),
-  });
-
-  const data = (await response.json()) as GoogleTokenResponse;
-  if (!response.ok || !data.access_token) {
-    throw new Error(data.error_description ?? data.error ?? "Failed to refresh access token");
+  }, deadline) as GoogleTokenResponse;
+  if (!data || typeof data.access_token !== "string" || !data.access_token || !Number.isFinite(data.expires_in) || data.expires_in <= 0) {
+    throw new Error("Invalid Google refresh response");
   }
 
   return {

@@ -7,6 +7,8 @@ import type { ScheduleTimeChoice } from "@/features/planning/types";
 import { cn } from "@/lib/cn";
 import { updateActivity } from "@/features/activities/services/updateActivity";
 import { deleteActivity } from "@/features/activities/services/deleteActivity";
+import { WorkoutKindField } from "@/features/activities/components/WorkoutKindField";
+import type { WorkoutKind } from "@/features/planning/services/workoutRules";
 import { FixedTimeFields } from "@/features/activities/components/FixedTimeFields";
 import { toISODate } from "@/features/planning/services/dateUtils";
 import type { ActivityFieldErrors, ActivityForEdit, ActivityFrequencyMode } from "@/features/activities/types";
@@ -53,6 +55,7 @@ export function ActivityEditForm({
   const [goalIds, setGoalIds] = useState<string[]>(activity.goalIds);
   const [oneTimeDate, setOneTimeDate] = useState<string | null>(activity.oneTimeDate);
   const [timeOccurrence, setTimeOccurrence] = useState<"earlier" | "later" | null>(activity.timeOccurrence ?? null);
+  const [workoutKind, setWorkoutKind] = useState<WorkoutKind | null>(activity.workoutKind ?? null);
   const [fixedStartTime, setFixedStartTime] = useState<string | null>(activity.fixedStartTime);
   // Kept uncontrolled for the same Safari reason AddActivityForm's date
   // input is — see that file's dateInputRef comment.
@@ -124,7 +127,7 @@ export function ActivityEditForm({
       flexible,
       goalIds,
       oneTimeDate: dateValue,
-      fixedStartTime,
+      workoutKind, fixedStartTime,
       timeOccurrence,
     });
     setIsSaving(false);
@@ -317,6 +320,7 @@ export function ActivityEditForm({
         )}
       </div>
 
+      <WorkoutKindField value={workoutKind} onChange={setWorkoutKind} />
       <FixedTimeFields
         timeOccurrence={timeOccurrence}
         onOccurrenceChange={setTimeOccurrence}

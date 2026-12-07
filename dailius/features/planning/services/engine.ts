@@ -1,3 +1,5 @@
+import { readWindow, rangesForDay } from "./protectedWindows";
+import { isExercise as exerciseClass, recoveryConflict, workoutInterval, type WorkoutInterval } from "./workoutRules";
 import { occupiedSegments } from "./elapsedTime";
 import { instantToLocalDateTime, localDayStart, possibleInstants, type TimeOccurrence } from "./dateUtils";
 import { commitmentSegments } from "./commitmentSegments";
@@ -21,15 +23,6 @@ import {
   toISODate,
 } from "./dateUtils";
 import { buildRationale, type PlacementReason } from "./rationale";
-
-// Built from GoalsStep.tsx's GOAL_OPTIONS and RecurringActivitiesStep.tsx's
-// ACTIVITY_OPTIONS — the subset that reads as physical exercise. No
-// `category` field exists on activities yet, so this name-keyword match is
-// the pragmatic first-pass classifier; a real fix is adding a category
-// field to onboarding in a later pass.
-export const EXERCISE_ACTIVITY_NAMES = new Set(
-  ["Running", "Cycling", "Strength Training", "Walking", "Gym", "Soccer"].map((name) => name.toLowerCase()),
-);
 
 // Matches GoalsStep.tsx's FREQUENCY_OPTIONS exactly. Unknown/future values
 // default to 1 weekly occurrence.
@@ -73,6 +66,7 @@ type DayPlan = {
   dayStart: number;
   dayEnd: number;
   hasRepeatedMinutes: boolean;
+  recovery: { hours:number; workouts:WorkoutInterval[] };
   busyInstants: { start: number; end: number }[];
   date: string;
   dayLabel: string;
@@ -82,17 +76,6 @@ type DayPlan = {
   plannedMinutes: number;
   hasExerciseBlock: boolean;
   activeProtectedRanges: ProtectedRange[];
-};
-
-// scheduling_constraints.value for type="protected_time" is a free-text
-// label from PreferencesStep.tsx's fixed PROTECT_OPTIONS, not a time
-// range, so this lookup maps each known label to a concrete range. Labels
-// with no entry here (e.g. "Personal Time") are stored but have no engine
-// effect yet — a documented limitation, not a bug.
-const PROTECTED_TIME_RULES: Record<string, { scope: "all" | "weekdays"; ranges: MinuteRange[] }> = {
-  Sleep: { scope: "all", ranges: [{ start: 22 * 60, end: 24 * 60 }, { start: 0, end: 6 * 60 }] },
-  "Family Dinner": { scope: "all", ranges: [{ start: 18 * 60, end: 19 * 60 }] },
-  "School Pickup": { scope: "weekdays", ranges: [{ start: 15 * 60, end: 15 * 60 + 30 }] },
 };
 
 const TIME_OF_DAY_BOUNDS: Record<string, MinuteRange> = {
@@ -132,9 +115,9 @@ function windowsForDay(availability: AvailabilityInput, weekend: boolean): Minut
 export function computeFreeBlocksForWeek(input: EngineInput): DayPlan[] {
   const weekStartDate = getWeekStart(input.today);
   const todayIso = toISODate(input.today);
-  const protectedLabels = new Set(
-    input.constraints.filter((constraint) => constraint.type === "protected_time").map((c) => c.value),
-  );
+  const windows = input.constraints.filter(c => c.type === "protected_time").map(c => readWindow(c.value).window);
+  const hours = Number(input.constraints.find(c => c.type === "recovery_hours")?.value ?? 24);
+  const recovery = { hours, workouts: [...(input.recoveryHistory ?? [])] };
 
   const days: DayPlan[] = [];
   for (let i = 0; i < 7; i++) {
@@ -148,27 +131,22 @@ export function computeFreeBlocksForWeek(input: EngineInput): DayPlan[] {
     const activeProtectedRanges: ProtectedRange[] = [];
 
     if (!isPast) {
-      if (dayLabel === "Sun" && protectedLabels.has("Sunday Rest")) {
-        freeRanges = [];
-      } else {
-        freeRanges = windowsForDay(input.availability, weekend);
-        for (const label of protectedLabels) {
-          const rule = PROTECTED_TIME_RULES[label];
-          if (!rule || (rule.scope === "weekdays" && weekend)) continue;
-          for (const range of rule.ranges) {
-            freeRanges = subtractRange(freeRanges, range);
-            activeProtectedRanges.push({ label, start: range.start, end: range.end });
-          }
+      freeRanges = windowsForDay(input.availability, weekend);
+      for (const window of windows) {
+        if (!window) continue;
+        for (const range of rangesForDay(window, dayLabel)) {
+          freeRanges = subtractRange(freeRanges, range);
+          activeProtectedRanges.push(range);
         }
-        freeRanges.sort((a, b) => a.start - b.start);
       }
+      freeRanges.sort((a,b) => a.start-b.start);
     }
 
     const timezone = input.timezone ?? "UTC";
     const dayStart = localDayStart(iso, timezone).getTime();
     const dayEnd = localDayStart(toISODate(addDays(date, 1)), timezone).getTime();
     days.push({
-      timezone, dayStart, dayEnd,
+      recovery, timezone, dayStart, dayEnd,
       hasRepeatedMinutes: dayEnd - dayStart > 24 * 3_600_000,
       busyInstants: [],
       date: iso,
@@ -185,11 +163,14 @@ export function computeFreeBlocksForWeek(input: EngineInput): DayPlan[] {
   return days;
 }
 
-export function instantRangeIsFree(day: DayPlan, start: string, end: string): boolean {
+export function instantRangeIsFree(day: DayPlan, start: string, end: string, hard = false): boolean {
+  const candidate = {start:Date.parse(start), end:Date.parse(end)};
+  if (hard && day.recovery.workouts.some(other => recoveryConflict(candidate,other,day.recovery.hours))) return false;
   return !day.busyInstants.some((busy) => busy.start < Date.parse(end) && Date.parse(start) < busy.end);
 }
 
-function consumeSlot(day: DayPlan, slot: ElapsedSlot) {
+function consumeSlot(day: DayPlan, slot: ElapsedSlot, hard: boolean) {
+  if (hard) day.recovery.workouts.push({start:Date.parse(slot.startInstant),end:Date.parse(slot.endInstant)});
   if (!day.hasRepeatedMinutes) day.freeRanges = subtractRange(day.freeRanges, slot);
   day.busyInstants.push({ start: Date.parse(slot.startInstant), end: Date.parse(slot.endInstant) });
 }
@@ -201,12 +182,16 @@ function consumeSlot(day: DayPlan, slot: ElapsedSlot) {
 // `placeOccurrence`.
 export function seedExistingBookings(
   days: DayPlan[],
-  bookings: { scheduledDate: string; startTime: string; endTime: string; isExercise: boolean; startInstant?: string | null; endInstant?: string | null }[],
+  bookings: { scheduledDate: string; startTime: string; endTime: string; isExercise: boolean; hard?: boolean; startInstant?: string | null; endInstant?: string | null }[],
 ): void {
   for (const booking of bookings) {
     const day = days.find((d) => d.date === booking.scheduledDate);
     if (!day) continue;
 
+    if (booking.hard) {
+      const interval = workoutInterval(booking,day.timezone);
+      if (interval) day.recovery.workouts.push(interval);
+    }
     const range = { start: timeToMinutes(booking.startTime), end: timeToMinutes(booking.endTime) };
     if (booking.startInstant && booking.endInstant) {
       const start = Date.parse(booking.startInstant);
@@ -255,7 +240,7 @@ export function prioritizeActivities(input: EngineInput): ResolvedActivity[] {
         : null;
 
     const priority: GoalPriority = topGoal?.priority ?? "medium";
-    const isExercise = EXERCISE_ACTIVITY_NAMES.has(activity.name.trim().toLowerCase());
+    const isExercise = exerciseClass(activity.name,activity.workoutKind);
 
     const weeklyCount = activity.oneTimeDate
       ? 1
@@ -368,7 +353,7 @@ function findSlotInDay(
   isExercise: boolean,
   exerciseCutoffMinutes: number | null,
   maxDailyMinutes: number | null,
-  occurrence?: TimeOccurrence | null,
+  occurrence?: TimeOccurrence | null, hard = false,
 ): { slot: ElapsedSlot; matchedPreferredTime: boolean } | null {
   if (day.isPast) return null;
   if (maxDailyMinutes !== null && day.plannedMinutes + durationMinutes > maxDailyMinutes) return null;
@@ -382,7 +367,7 @@ function findSlotInDay(
     for (let start = range.start; start < effectiveEnd; start += 15) {
       for (const choice of occurrence ? [occurrence] : ["earlier", "later"] as const) {
         const slot = elapsedSlot(day, start, durationMinutes, choice);
-        if (!slot || slot.start < range.start || slot.end > effectiveEnd || !instantRangeIsFree(day, slot.startInstant, slot.endInstant)) continue;
+        if (!slot || slot.start < range.start || slot.end > effectiveEnd || !instantRangeIsFree(day, slot.startInstant, slot.endInstant, hard)) continue;
         if (!occurrence) slot.timeOccurrence = null;
         const matchedPreferredTime = !bounds || (slot.start < bounds.end && slot.end > bounds.start);
         return { slot, matchedPreferredTime };
@@ -398,12 +383,12 @@ function findSlotInDay(
 // exerciseCutoffMinutes: an explicit time the user set is authoritative,
 // unlike the soft cutoff preference that only governs freely-placed
 // exercise activities.
-function findExactSlotInDay(day: DayPlan, startTime: string, durationMinutes: number, maxDailyMinutes: number | null, occurrence?: TimeOccurrence | null): ElapsedSlot | null {
+function findExactSlotInDay(day: DayPlan, startTime: string, durationMinutes: number, maxDailyMinutes: number | null, occurrence?: TimeOccurrence | null, hard = false): ElapsedSlot | null {
   if (day.isPast) return null;
   if (maxDailyMinutes !== null && day.plannedMinutes + durationMinutes > maxDailyMinutes) return null;
   for (const choice of occurrence ? [occurrence] : ["earlier", "later"] as const) {
     const slot = elapsedSlot(day, timeToMinutes(startTime), durationMinutes, choice);
-    if (slot && instantRangeIsFree(day, slot.startInstant, slot.endInstant) && day.freeRanges.some((range) => range.start <= slot.start && slot.end <= range.end)) {
+    if (slot && instantRangeIsFree(day, slot.startInstant, slot.endInstant, hard) && day.freeRanges.some((range) => range.start <= slot.start && slot.end <= range.end)) {
       if (!occurrence) slot.timeOccurrence = null;
       return slot;
     }
@@ -431,10 +416,10 @@ export function placeOccurrence(
 
   if (activity.fixedStartTime) {
     for (const day of candidates) {
-      const slot = findExactSlotInDay(day, activity.fixedStartTime, durationMinutes, maxDailyMinutes, activity.timeOccurrence);
+      const slot = findExactSlotInDay(day, activity.fixedStartTime, durationMinutes, maxDailyMinutes, activity.timeOccurrence, activity.workoutKind === "hard");
       if (!slot) continue;
 
-      consumeSlot(day, slot);
+      consumeSlot(day, slot, activity.workoutKind === "hard");
       day.plannedMinutes += durationMinutes;
       if (isExercise) day.hasExerciseBlock = true;
 
@@ -481,12 +466,12 @@ export function placeOccurrence(
         isExercise,
         exerciseCutoffMinutes,
         maxDailyMinutes,
-        activity.timeOccurrence,
+        activity.timeOccurrence, activity.workoutKind === "hard",
       );
       if (!found) continue;
       const { slot, matchedPreferredTime } = found;
 
-      consumeSlot(day, slot);
+      consumeSlot(day, slot, activity.workoutKind === "hard");
       day.plannedMinutes += wantedDuration;
       if (isExercise) day.hasExerciseBlock = true;
 
@@ -560,7 +545,7 @@ export function placeOccurrenceCandidates(
         isExercise,
         exerciseCutoffMinutes,
         maxDailyMinutes,
-        activity.timeOccurrence,
+        activity.timeOccurrence, activity.workoutKind === "hard",
       );
       if (!found) continue;
       const { slot, matchedPreferredTime } = found;
@@ -664,7 +649,8 @@ export function generateWeeklySchedule(input: EngineInput, lockedBlocks: LockedB
       ? occupiedSegments(block.startInstant, block.endInstant, input.timezone ?? "UTC")
       : [block];
     return ranges.map((range) => ({ ...range, startInstant: block.startInstant, endInstant: block.endInstant,
-      isExercise: EXERCISE_ACTIVITY_NAMES.has((activitiesById.get(block.activityId)?.name ?? "").trim().toLowerCase()),
+      isExercise: exerciseClass(activitiesById.get(block.activityId)?.name ?? "",activitiesById.get(block.activityId)?.workoutKind),
+      hard: activitiesById.get(block.activityId)?.workoutKind === "hard",
     }));
   }));
 
@@ -700,10 +686,54 @@ export function generateWeeklySchedule(input: EngineInput, lockedBlocks: LockedB
         ? 0
         : Math.max(0, resolved.weeklyCount - (lockedCountByActivity.get(resolved.activity.id) ?? 0)),
   }));
+  const ruleWarnings: string[] = [];
+  const priorHard: {label:string; interval:WorkoutInterval}[] = [];
+  for (const block of lockedBlocks) {
+    const activity = activitiesById.get(block.activityId);
+    const label = (activity?.name ?? "Activity") + " on " + block.scheduledDate + " at " + block.startTime;
+    const segments = block.startInstant && block.endInstant
+      ? occupiedSegments(block.startInstant,block.endInstant,input.timezone ?? "UTC") : [block];
+    for (const segment of segments) {
+      const day = days.find(d => d.date === segment.scheduledDate);
+      const hit = day?.activeProtectedRanges.find(r => timeToMinutes(segment.startTime) < r.end && timeToMinutes(segment.endTime) > r.start);
+      if (hit) ruleWarnings.push("Kept locked " + label + " in place; it overlaps " + hit.label + ".");
+    }
+    if (activity?.workoutKind !== "hard") continue;
+    const interval = workoutInterval(block,input.timezone ?? "UTC");
+    if (!interval) continue;
+    const hours = days[0].recovery.hours;
+    for (const other of priorHard) {
+      if (recoveryConflict(interval,other.interval,hours)) ruleWarnings.push("Kept both locked workouts in place: " + other.label + " and " + label + ". They are inside the " + hours + "-hour recovery gap.");
+    }
+    if (input.recoveryHistory?.some(other => recoveryConflict(interval,other,hours))) {
+      ruleWarnings.push("Kept locked " + label + " in place. A Hard workout in another week is inside its " + hours + "-hour recovery gap.");
+    }
+    priorHard.push({label, interval});
+  }
+  for (const constraint of input.constraints.filter(c => c.type === "protected_time")) {
+    const {label,window} = readWindow(constraint.value);
+    if (!window) ruleWarnings.push("Set the days and hours for " + label + " in Settings. Planning continues until this window is configured.");
+  }
   const { blocks, unplacedCount, unplacedFixedTimeActivities } = placeActivities(input, days, resolvedActivities);
 
+  for (const missing of unplacedFixedTimeActivities) {
+    const entry = resolvedActivities.find(r => r.activity.id === missing.activityId);
+    if (!entry?.activity.fixedStartTime) continue;
+    const start = timeToMinutes(entry.activity.fixedStartTime);
+    const candidateDays = entry.activity.oneTimeDate ? days.filter(d => d.date === entry.activity.oneTimeDate)
+      : days.filter(d => entry.activity.preferredDays.includes(d.dayLabel));
+    for (const day of candidateDays.filter(d => !d.isPast)) {
+      const slot = elapsedSlot(day,start,entry.durationMinutes,entry.activity.timeOccurrence ?? "earlier");
+      const hit = slot && day.activeProtectedRanges.find(r => r.start < slot.end && slot.start < r.end);
+      if (hit) ruleWarnings.push(entry.activity.name + " at " + entry.activity.fixedStartTime + " on " + day.date + " overlaps protected " + hit.label + ".");
+    }
+  }
+  for (const entry of resolvedActivities.filter(r => r.activity.workoutKind === "hard")) {
+    if (blocks.filter(b => b.activityId === entry.activity.id).length < entry.weeklyCount)
+      ruleWarnings.push(entry.activity.name + ": no valid slot fits your windows and " + days[0].recovery.hours + "-hour Hard workout recovery rule.");
+  }
   return {
-    weekStart: toISODate(getWeekStart(input.today)),
+    ruleWarnings: [...new Set(ruleWarnings)], weekStart: toISODate(getWeekStart(input.today)),
     blocks,
     unplacedCount,
     unplacedFixedTimeActivities,

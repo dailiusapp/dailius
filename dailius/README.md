@@ -89,3 +89,5 @@ Install dependencies:
 
 ```bash
 npm install
+
+For the first-user browser suite, see [Browser tests](docs/browser-tests.md).

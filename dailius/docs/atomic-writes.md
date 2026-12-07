@@ -31,6 +31,32 @@ filtering, and user-visible error behavior. Failed sync still allows generation
 from the previously stored calendar. There is no fallback to individual writes
 when an RPC is unavailable or fails.
 
+## Generation request replay
+
+Apply `20261107030000_generation_request_replay.sql` after the time-rule migration
+and before releasing the new generation controls. Existing plan rows have no
+request key. The five-argument RPC remains available to existing clients.
+The keyed overload takes the same user/week lock before checking for a prior
+success. Plan replacement and its receipt commit together. An archived plan
+retains the original ID and block count for replay even after its locked rows
+move to a newer active plan.
+
+Dashboard and onboarding generation capture the current user, planning week,
+active plan ID and a new UUID. Retrying a pending submission reuses that
+request. After acknowledged success a new submission captures a fresh base.
+The tab saves only request and base-plan IDs in session storage, scoped by
+authenticated user and planning week. After a lost response, reload and click
+Generate again to recover the original result. Closing the tab ends that recovery
+window. Completed onboarding resumes on the dashboard, whose generation control
+uses the same pending request. Acknowledgement clears the matching record.
+An uncommitted request with a superseded base returns a stale result.
+Calendar sync and onboarding completion retain their separate transactions.
+
+Run `generatePlan.test.ts`, `atomic_writes.sql` and
+`concurrent_atomic_writes.py` before rollout. Check a lost reply, a deliberate
+regeneration and a replay after that regeneration. Compare the active plan,
+locked blocks and number of archived plans after each action.
+
 ## Validation and rollout
 
 - `npm test`: 77 tests across 11 files, including server-service tests for all
@@ -67,5 +93,12 @@ Editing onboarding inputs after successful completion does not overwrite already
 saved data; subsequent changes use the normal settings/goals/activities flows.
 
 This does not introduce full snapshot concurrency control across all schedule
-editors, calendar pagination, or repair of older partial writes. Task #2 now
+editors or repair of older partial writes. Task #2 now
 aligns timezone boundaries and exact-time validation; see `planning-time-rules.md`.
+
+From the application directory, run the Chromium reload regression with
+`npm ci --prefix tests/generation-reload`, then
+`(cd tests/generation-reload && npx playwright install chromium && npm test)`.
+To use an installed Chromium, set `CHROMIUM_EXECUTABLE_PATH` and run
+`npm --prefix tests/generation-reload test`. The test uses the real generation
+control with disposable loopback fixtures for the server actions.

@@ -7,6 +7,7 @@ vi.mock("@/features/calendar/services/syncGoogleCalendarEvents", () => ({ syncGo
 vi.mock("./loadEngineInputs", () => ({ loadEngineInputs: mocks.load }));
 vi.mock("./engine", () => ({ generateWeeklySchedule: mocks.generate }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
+vi.mock("@/features/auth/services/getUserTimezone", () => ({ getUserTimezone: async () => "UTC" }));
 import { generatePlan } from "./generatePlan";
 const locked = { id: "locked", activity_id: "run", scheduled_date: "2026-11-04", start_time: "09:00:00", end_time: "09:30:00", original_scheduled_date: "2026-11-03" };
 const block = { activityId: "guitar", scheduledDate: "2026-11-05", startTime: "10:00", endTime: "10:30", rationale: "Practice" };
@@ -57,6 +58,7 @@ describe("generatePlan", () => {
     mocks.sync.mockResolvedValue({ ok: false, message: "Sync unavailable" });
     expect((await generatePlan()).ok).toBe(true);
     expect(mocks.sync).toHaveBeenCalledWith("user");
+    expect(mocks.rpc.mock.calls[0][1].p_warnings).toEqual([expect.stringContaining("out of date")]);
   });
   it("does not replace the current plan until a repeated-time choice is supplied", async () => {
     mocks.load.mockResolvedValue({ ok: true, input: { timezone: "America/New_York", activities: [], today: new Date(2026, 9, 26) } });
@@ -68,6 +70,20 @@ describe("generatePlan", () => {
     expect(mocks.revalidate).not.toHaveBeenCalled();
     expect((await generatePlan({ guitar: "later" })).ok).toBe(true);
     expect(mocks.rpc.mock.calls[0][1].p_blocks[0].time_occurrence).toBe("later");
+  });
+
+  it("returns the durable result before calendar sync or scheduling on retry", async () => {
+    mocks.from.mockReturnValue(query({data: {id:"original", generation_blocks_placed: 3}, error:null}));
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-04T12:00:00Z"));
+    const request = {id:"12345678-1234-4123-8123-123456789abc",userId:"user",week:"2026-11-02",basePlanId:null};
+    expect(await generatePlan({}, request)).toEqual({
+      ok: true, weeklyPlanId:"original", blocksPlaced:3,
+    });
+    vi.useRealTimers();
+    expect(mocks.connected).not.toHaveBeenCalled();
+    expect(mocks.generate).not.toHaveBeenCalled();
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
 });

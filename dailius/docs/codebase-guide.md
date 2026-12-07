@@ -86,7 +86,7 @@ Follow `AGENTS.md`: read relevant installed Next.js guides under
 | Weekly plan | `app/(app)/weekly-plan/`, `features/planning/components/`; week navigation, day schedules, generation and record editing |
 | Activities/commitments | `features/activities/`, `features/commitments/`; create/edit/delete, one-time dates, optional exact start time, conflict checks |
 | Goals | `features/goals/`; creation, editing, deletion, priority and status |
-| Assistant | `features/assistant/`; intent classification, proposal display, accept/reject flow; chat state is client-local |
+| Assistant | `features/assistant/`; read-only date, activity, rationale and goal questions about the active week, change intent classification, proposal display, accept/reject flow; chat state is client-local |
 | Calendar | `features/calendar/`, Google OAuth routes; read-only primary-calendar import and token refresh |
 | Account | `features/profile/`, `features/settings/`; profile, availability, password, deletion request/cancellation |
 | Persistence | `supabase/migrations/`; actual schema, constraints, policies and evolution |
@@ -172,7 +172,7 @@ This section combines current limitations with implementation updates; consult
   boundary or a persisted proposal lifecycle.
 - Initial weekly generation remains deterministic despite the refactoring
   requirements describing AI-assisted initial generation as a target.
-- General plan questions, work-late/vacation requests, swap/duration/split
+- Questions beyond the supported active-week lookups, swap/duration/split
   operations, explicit recovery constraints, persisted proposals and persisted
   conversations are still absent or incomplete.
 - Usage checking happens in `proposeReplan`, after intent extraction. Onboarding
@@ -192,8 +192,11 @@ This section combines current limitations with implementation updates; consult
   the week. Missing timezone falls back to UTC; lookup errors are propagated.
 - Calendar sync imports the current week of the primary Google calendar,
   skips all-day events, retains timed multi-day events, replaces overlapping
-  imports atomically, and does not
-  process pagination. Imported events cannot be moved back to Google.
+  imports atomically after the last validated page. The importer follows up to
+  40 pages of 250 events within a 20-second Google request budget. It retries
+  network errors, rate limits and 5xx responses up to twice per request.
+  Generation retains saved commitments on failure and records a warning on the
+  generated plan. Reconnecting uses the existing read-only consent flow.
 - Account deletion records a request; it does not delete the auth user or data.
 - Analytics, billing, and broader calendar/fitness integrations remain unbuilt.
 
@@ -210,3 +213,25 @@ The original review baseline was 56 tests across 7 files. A production build,
 browser smoke tests, live Google/OpenAI calls, and direct hosted database
 verification were not performed for the current changes. See
 `session-handoff.md` for the stopping point and outstanding staging validation.
+
+
+### Current-week unavailability
+
+Chat accepts “work late Wednesday from 5 pm to 9 pm” and “vacation Wednesday
+through Friday” in the profile time zone. Include both dates for a vacation
+range. Clarifications ask for a complete revised request. The deterministic
+proposal reserves the interval, places affected flexible activities in priority
+order, and lists any occurrences to skip. Protected conflicts appear in the
+preview. Keeping the current plan discards the preview locally.
+
+Apply migration `20261108070000_confirm_unavailability.sql` before the app
+update. Acceptance rebuilds the preview, compares it with the reviewed version,
+and calls one transaction that saves the time as a fixed commitment and applies
+the moves and skips. Future generation and planning context load this commitment
+through the normal calendar read. The deterministic path makes zero model calls.
+Run `npm test` and `bash supabase/tests/run-confirm-replan.sh` with Docker.
+
+For the rendered chat regression, install the isolated dependencies with
+`npm ci --prefix tests/unavailability-browser`, then run
+`(cd tests/unavailability-browser && npx playwright install chromium && npm test)`.
+An installed Chromium can be selected with `CHROMIUM_EXECUTABLE_PATH`.

@@ -1,7 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import type { Goal, GoalStatus } from "../types";
 
-export async function getGoalsForUser(userId: string, options?: { status?: GoalStatus }): Promise<Goal[]> {
+export async function getGoalsForUser(userId: string, options?: { status?: GoalStatus; requireComplete?: boolean }): Promise<(Goal & { linkedActivityIds: string[] })[]> {
   const supabase = await createClient();
 
   let query = supabase
@@ -14,18 +14,22 @@ export async function getGoalsForUser(userId: string, options?: { status?: GoalS
     query = query.eq("status", options.status);
   }
 
-  const { data: goalRows } = await query;
+  const { data: goalRows, error: goalsError } = await query;
+  if (goalsError && options?.requireComplete) throw goalsError;
   const goals = goalRows ?? [];
 
   const goalIds = goals.map((goal) => goal.id);
-  const { data: linkRows } =
+  const { data: linkRows, error: linksError } =
     goalIds.length > 0
-      ? await supabase.from("activity_goals").select("goal_id").in("goal_id", goalIds)
-      : { data: [] };
+      ? await supabase.from("activity_goals").select("goal_id, activity_id").in("goal_id", goalIds)
+      : { data: [], error: null };
 
-  const countByGoal = new Map<string, number>();
+  if (linksError && options?.requireComplete) throw linksError;
+  const linksByGoal = new Map<string, string[]>();
   for (const link of linkRows ?? []) {
-    countByGoal.set(link.goal_id, (countByGoal.get(link.goal_id) ?? 0) + 1);
+    const ids = linksByGoal.get(link.goal_id) ?? [];
+    ids.push(link.activity_id);
+    linksByGoal.set(link.goal_id, ids);
   }
 
   return goals.map((row) => ({
@@ -34,6 +38,7 @@ export async function getGoalsForUser(userId: string, options?: { status?: GoalS
     description: row.description,
     priority: row.priority,
     status: row.status,
-    linkedActivityCount: countByGoal.get(row.id) ?? 0,
+    linkedActivityCount: linksByGoal.get(row.id)?.length ?? 0,
+    linkedActivityIds: linksByGoal.get(row.id) ?? [],
   }));
 }
