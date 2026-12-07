@@ -25,6 +25,15 @@ function button(page: Page, name: string) {
   return page.getByRole("button", { name, exact: true });
 }
 
+async function reachDashboardAfterGeneration(page: Page) {
+  const go = button(page, "Go to Dashboard");
+  const focus = page.getByRole("heading", { name: "Today's Focus", exact: true });
+  // The server may already redirect after the first plan is persisted.
+  await expect(go.or(focus).first()).toBeVisible();
+  if (await go.isVisible()) await go.click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+}
+
 async function reachReview(page: Page, email: string) {
   await page.goto("/dashboard");
   await expect(page).toHaveURL(/\/login$/);
@@ -74,8 +83,7 @@ async function reachReview(page: Page, email: string) {
 test("confirm, resume, generate, reject and accept a missed activity move", async ({ page, email }) => {
   const user = await reachReview(page, email);
   await button(page, "Generate My Plan").click();
-  await button(page, "Go to Dashboard").click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await reachDashboardAfterGeneration(page);
   await expect(page.getByText("Gym", { exact: true }).first()).toBeVisible();
   await page.getByRole("link", { name: /View Full Week/ }).click();
   await expect(page.locator("#day-2026-12-02")).toContainText("Gym");
@@ -116,13 +124,13 @@ test("failed first plan can be retried without duplicating onboarding records", 
   sql("alter table weekly_plans add constraint e2e_fail_generation check (user_id <> '" + id + "')");
   try {
     await button(page, "Generate My Plan").click();
-    await expect(page.getByText("Something went wrong generating your plan. Please try again.")).toBeVisible();
+    await expect(page.getByRole("main").getByRole("alert")).toHaveText("Something went wrong generating your plan. Please try again.");
     expect(sql("select count(*) from weekly_plans where user_id = " + user)).toBe("0");
   } finally {
     sql("alter table weekly_plans drop constraint e2e_fail_generation");
   }
   await button(page, "Generate My Plan").click();
-  await button(page, "Go to Dashboard").click();
+  await reachDashboardAfterGeneration(page);
   await expect(page.getByText("Gym", { exact: true }).first()).toBeVisible();
   expect(sql("select title from goals where user_id = " + user)).toBe("Reading");
   expect(sql("select name from activities where user_id = " + user + " order by name")).toBe("Gym\nReading");
