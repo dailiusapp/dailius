@@ -6,7 +6,7 @@ import { saveOnboardingProgress, completeOnboarding } from "../services/actions"
 import { TimeOccurrenceChoices } from "@/features/planning/components/TimeOccurrenceChoices";
 import type { ScheduleTimeChoice } from "@/features/planning/types";
 import type { TimeChoices } from "@/features/planning/services/scheduleTimes";
-import { generatePlan } from "@/features/planning/services/generatePlan";
+import { usePlanGeneration } from "@/features/planning/components/usePlanGeneration";
 import { TOTAL_STEPS, type OnboardingData } from "../types";
 import { OnboardingProgress } from "./OnboardingProgress";
 import { WelcomeStep } from "./WelcomeStep";
@@ -36,9 +36,10 @@ export function OnboardingWizard({
 }: {
   initialStep: number;
   initialData: OnboardingData;
-  googleCalendarError: boolean;
+  googleCalendarError?: import("@/features/calendar/syncMessages").CalendarSyncAction;
 }) {
   const router = useRouter();
+  const generatePlan = usePlanGeneration();
   const [step, setStep] = useState(initialStep);
   const [data, setData] = useState<OnboardingData>(initialData);
   const [requests, setRequests] = useState<ScheduleTimeChoice[]>([]);

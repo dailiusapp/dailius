@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "cd ../.. && DAILIUS_CHAT_BROWSER=1 vitest run features/assistant/services/unavailability.test.ts"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright": "1.65.2"
+  }
+}

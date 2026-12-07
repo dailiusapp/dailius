@@ -83,7 +83,15 @@ begin
  perform pg_temp.expect_rollback(format('select public.replace_weekly_plan(%L,%L,%L,%L,%L)', '2026-11-02', plan_id, locked_ids, '[]', jsonb_set(blocks,'{0,end_time}','"09:00"')), '');
  perform pg_temp.expect_rollback(format('select public.replace_weekly_plan(%L,%L,%L,%L,%L)', '2026-11-02', plan_id, locked_ids, '[]', jsonb_set(blocks,'{0,activity_id}','"30000000-0000-0000-0000-000000000002"')), '', 'P0002');
  perform pg_temp.expect_rollback(format('select public.replace_weekly_plan(%L,%L,%L,%L,%L)', '2026-11-02', plan_id, '{}'::uuid[], '[]', blocks), '', 'P0002');
- new_id := public.replace_weekly_plan('2026-11-02', plan_id, locked_ids, '["Warning"]', blocks);
+ command := format('select * from public.replace_weekly_plan(%L,%L,%L,%L,%L,%L)', '2026-11-02', plan_id, locked_ids, '["Warning"]', blocks, '00000000-1111-4000-8000-000000000001');
+ perform pg_temp.expect_rollback(command, 'scheduled_blocks');
+ select r.plan_id into new_id from public.replace_weekly_plan('2026-11-02', plan_id, locked_ids, '["Warning"]', blocks,
+   '00000000-1111-4000-8000-000000000001') r;
+ original := pg_temp.all_state();
+ if not exists(select 1 from public.replace_weekly_plan('2026-11-02', plan_id, locked_ids, '["Warning"]', blocks,
+   '00000000-1111-4000-8000-000000000001') r where r.plan_id=new_id and r.blocks_placed=2)
+   or pg_temp.all_state() is distinct from original then raise exception 'Lost-response retry changed the plan'; end if;
+ command := format('select * from public.replace_weekly_plan(%L,%L,%L,%L,%L,%L)', '2026-11-02', plan_id, locked_ids, '[]', blocks, '00000000-1111-4000-8000-000000000002');
  if (select status from public.weekly_plans where id = plan_id) <> 'archived'
    or (select count(*) from public.weekly_plans where status='active') <> 1
    or not exists(select 1 from public.scheduled_blocks where id = any(locked_ids) and weekly_plan_id = new_id and status='completed' and locked and original_scheduled_date='2026-11-02')
@@ -128,6 +136,20 @@ begin
  end if;
  perform public.replace_google_calendar_events(auth.uid(), '2026-11-02T00:00:00Z', '2026-11-09T00:00:00Z', '[]');
  if exists(select 1 from public.commitments where title='Replacement') then raise exception 'Empty calendar response did not clear week'; end if;
+ -- Replaying an archived success must not disturb the deliberately regenerated plan.
+ perform public.replace_weekly_plan('2026-11-02', new_id, locked_ids, '[]', blocks,
+   '00000000-1111-4000-8000-000000000002');
+ original := pg_temp.all_state();
+ if not exists(select 1 from public.replace_weekly_plan('2026-11-02', plan_id, locked_ids, '[]', blocks,
+   '00000000-1111-4000-8000-000000000001') r where r.plan_id=new_id and r.blocks_placed=2)
+ then raise exception 'Archived success was not replayed'; end if;
+ perform public.complete_onboarding(onboarding);
+ if pg_temp.all_state() is distinct from original then raise exception 'Retry modified saved state'; end if;
+ -- Identical request IDs from two ordinary users are independent.
+ perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000002',true);
+ if exists(select 1 from public.replace_weekly_plan('2026-11-02',null,'{}','[]','[]',
+   '00000000-1111-4000-8000-000000000001') r where r.plan_id=new_id or r.blocks_placed<>0)
+ then raise exception 'Another user received the original receipt'; end if;
  perform set_config('request.jwt.claim.sub', '', true);
  perform pg_temp.expect_rollback('select public.complete_onboarding(''{}'')', '', '42501');
  perform pg_temp.expect_rollback('select public.replace_weekly_plan(''2026-11-02'',null,''{}'',''[]'',''[]'')', '', '42501');

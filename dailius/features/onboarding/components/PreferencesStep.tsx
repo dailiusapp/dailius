@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { PlanningRuleFields } from "./PlanningRuleFields";
 import { cn } from "@/lib/cn";
 import type { PlanningStyle, Preferences } from "../types";
 import { AVOID_AFTER_OPTIONS, PROTECT_OPTIONS, WORKOUT_LENGTH_OPTIONS } from "../constants";
@@ -38,7 +39,7 @@ export function PreferencesStep({
     setSuggestNote(null);
     try {
       const result = await extractPreferencesFromText(description, value);
-      setValue(result.preferences);
+      setValue({...value,...result.preferences});
       setSuggestNote(result.note);
     } catch (error) {
       console.error("Failed to suggest preferences:", error);
@@ -123,6 +124,7 @@ export function PreferencesStep({
         </div>
       </div>
 
+      <PlanningRuleFields value={value} onChange={next=>setValue({...value,...next})}/>
       <label className="mt-5 block text-sm">
         <span className="font-semibold text-navy">Preferred workout length</span>
         <select
@@ -172,7 +174,7 @@ export function PreferencesStep({
 
       <StepFooter>
         <SecondaryButton onClick={onBack}>Back</SecondaryButton>
-        <PrimaryButton onClick={() => onNext(value)}>Continue</PrimaryButton>
+        <PrimaryButton disabled={!Number.isSafeInteger(value.recoveryHours ?? 24) || (value.recoveryHours ?? 24) < 0} onClick={() => onNext(value)}>Continue</PrimaryButton>
       </StepFooter>
     </StepShell>
   );

@@ -6,6 +6,7 @@ import type { PlanningOperation, ScheduledBlockDraft, ScheduleTimeChoice } from 
 // (re-validated fresh there, never trusted blindly); `previewBlocks` is the
 // full resulting week, used only to render the "Review changes" list.
 export type PendingProposal = {
+  unavailability?: { message: string; signature: string };
   operations: PlanningOperation[];
   previewBlocks: ScheduledBlockDraft[];
   // Plain-language line per operation (e.g. "Move Strength → Friday"),

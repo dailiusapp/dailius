@@ -62,7 +62,7 @@ function describeOperations(operations: PlanningOperation[], currentBlocks: Sche
 // AI ↔ validator loop, and returns an ephemeral proposal (never writes to
 // the database — that only happens in confirmReplan.ts, after user accept).
 export async function proposeReplan(trigger: PlanningTrigger, userMessage: string): Promise<ProposeReplanResult> {
-  if (trigger.type === "UNKNOWN") {
+  if (trigger.type === "UNKNOWN" || trigger.type === "UNAVAILABILITY") {
     return { ok: false, message: "I couldn't tell what you'd like to change." };
   }
 

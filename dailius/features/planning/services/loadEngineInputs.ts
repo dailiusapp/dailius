@@ -21,7 +21,7 @@ export async function loadEngineInputs(
       supabase
         .from("activities")
         .select(
-          "id, name, default_duration_minutes, preferred_frequency, preferred_days, preferred_time_of_day, minimum_duration_minutes, maximum_duration_minutes, flexible, fixed_start_time, one_time_date, time_occurrence",
+          "id, name, default_duration_minutes, preferred_frequency, preferred_days, preferred_time_of_day, minimum_duration_minutes, maximum_duration_minutes, flexible, workout_kind, fixed_start_time, one_time_date, time_occurrence",
         )
         .eq("user_id", userId)
         .eq("enabled", true),
@@ -111,6 +111,7 @@ export async function loadEngineInputs(
     maximumDurationMinutes: row.maximum_duration_minutes,
     flexible: row.flexible,
     goalIds: goalIdsByActivity.get(row.id) ?? [],
+    workoutKind: row.workout_kind,
     fixedStartTime: row.fixed_start_time ? row.fixed_start_time.slice(0, 5) : null,
     oneTimeDate: row.one_time_date,
     timeOccurrence: row.time_occurrence,
@@ -127,6 +128,16 @@ export async function loadEngineInputs(
     maxDailyPlanningMinutes: availabilityRow.max_daily_planning_minutes,
   };
 
+  const hours = Number(constraintsRes.data?.find(c => c.type === "recovery_hours")?.value ?? 24);
+  let recoveryHistory: NonNullable<EngineInput["recoveryHistory"]> = [];
+  if (hours > 0 && activities.some(a => a.workoutKind === "hard")) {
+    const history = await supabase.rpc("adjacent_hard_workouts", {
+      p_week: toISODate(getWeekStart(today)), p_hours: hours, p_timezone: timezone,
+    });
+    if (history.error) return { ok: false, message: GENERIC_ERROR_MESSAGE };
+    recoveryHistory = history.data ?? [];
+  }
+
   const commitments = (commitmentsRes.data ?? []).map((row) => commitmentInput(row, timezone));
 
   return {
@@ -139,7 +150,7 @@ export async function loadEngineInputs(
       constraints: constraintsRes.data ?? [],
       preferences: preferencesRes.data ?? [],
       availability,
-      commitments,
+      commitments, recoveryHistory,
     },
   };
 }

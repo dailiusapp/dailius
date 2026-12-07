@@ -1,17 +1,18 @@
 import type { Metadata } from "next";
 import { requireUser } from "@/features/auth/services/requireUser";
-import { getProfile } from "@/features/auth/services/getProfile";
 import { DashboardCard } from "@/features/dashboard/components/DashboardCard";
 import { ChangePasswordForm } from "@/features/settings/components/ChangePasswordForm";
 import { AvailabilityForm } from "@/features/settings/components/AvailabilityForm";
 import { DeleteAccountRequest } from "@/features/settings/components/DeleteAccountRequest";
+import { PlanningRulesForm } from "@/features/settings/components/PlanningRulesForm";
+import { getPlanningRules } from "@/features/settings/services/planningRules";
 import { getAvailability } from "@/features/settings/services/getAvailability";
 
 export const metadata: Metadata = { title: "Settings — Dailius" };
 
 export default async function SettingsPage() {
   const user = await requireUser();
-  const [profile, availability] = await Promise.all([getProfile(user.id), getAvailability(user.id)]);
+  const [availability, rules] = await Promise.all([getAvailability(user.id), getPlanningRules()]);
 
   return (
     <div className="mx-auto w-full max-w-2xl px-6 py-10 sm:px-8 lg:px-12">
@@ -27,12 +28,14 @@ export default async function SettingsPage() {
           <AvailabilityForm initialAvailability={availability} />
         </DashboardCard>
 
+        <DashboardCard title="Scheduling rules"><PlanningRulesForm initial={rules}/></DashboardCard>
+
         <DashboardCard title="Change Password">
           <ChangePasswordForm />
         </DashboardCard>
 
         <DashboardCard title="Danger Zone">
-          <DeleteAccountRequest initialRequestedAt={profile?.deletionRequestedAt ?? null} />
+          <DeleteAccountRequest />
         </DashboardCard>
       </div>
     </div>

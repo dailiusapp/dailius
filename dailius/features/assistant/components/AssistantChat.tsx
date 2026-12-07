@@ -12,7 +12,7 @@ import type { ChatMessage, PendingProposal } from "../types";
 const GREETING: ChatMessage = {
   id: "greeting",
   role: "assistant",
-  text: "Tell me about a missed activity, ask me to move an upcoming one, or ask me to prioritize a goal — try something like \"I missed my Tuesday workout,\" \"move Friday's run to Saturday,\" or \"prioritize running.\"",
+  text: "Ask what’s planned tomorrow, why an activity was scheduled, or how the week supports a goal. You can also report a missed activity or request a schedule change.",
 };
 
 const GENERIC_ERROR_MESSAGE = "Something went wrong. Please try again.";
@@ -81,7 +81,7 @@ export function AssistantChat({ variant = "standalone" }: { variant?: "standalon
     setIsSending(true);
 
     try {
-      const result = await confirmChatReplan(proposal.operations, choices);
+      const result = await confirmChatReplan(proposal.operations, choices, proposal.unavailability);
       if (result.timeChoices?.length) {
         setMessages((prev) => prev.map((message) => message.id === messageId ? { ...message, timeChoices: result.timeChoices } : message));
       } else {
@@ -113,7 +113,7 @@ export function AssistantChat({ variant = "standalone" }: { variant?: "standalon
                   : "bg-gray-50 text-gray-800",
               )}
             >
-              <p>{message.text}</p>
+              <p className="whitespace-pre-line">{message.text}</p>
               {message.proposal ? (
                 <div className="mt-3 space-y-3">
                   <ul className="space-y-1.5 rounded-xl border border-gray-200 bg-white px-4 py-3">
@@ -182,7 +182,7 @@ export function AssistantChat({ variant = "standalone" }: { variant?: "standalon
           value={input}
           disabled={isSending}
           onChange={(event) => setInput(event.target.value)}
-          placeholder="I missed my Tuesday workout, move Friday's run, or prioritize running..."
+          placeholder="What’s planned tomorrow? Or ask to move an activity…"
           className="min-h-11 flex-1 rounded-full border border-gray-300 px-4 py-2.5 text-[15px] text-gray-900 placeholder:text-gray-400 focus:border-brand-to focus:outline-none focus:ring-2 focus:ring-brand-to disabled:cursor-not-allowed disabled:opacity-70"
         />
         <button

@@ -57,7 +57,7 @@ export async function checkFixedTimeConflict(userId: string, candidate: Activity
   if (!placedAtExactTime) {
     return {
       ok: false,
-      message: "That time does not exist on the selected day, or conflicts with an existing commitment or another fixed-time activity.",
+      message: result.ruleWarnings?.find(warning => warning.startsWith(candidate.name + ":") || warning.startsWith(candidate.name + " at ")) ?? "That time does not exist on the selected day, or conflicts with an existing commitment or another fixed-time activity.",
     };
   }
 

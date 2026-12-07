@@ -2,12 +2,15 @@
 
 import { requireUser } from "@/features/auth/services/requireUser";
 import { getCurrentPlan } from "@/features/planning/services/getCurrentPlan";
-import { proposeReplan } from "@/features/planning/services/proposeReplan";
 import { toISODate, todayInTimezone } from "@/features/planning/services/dateUtils";
 import { getUserTimezone } from "@/features/auth/services/getUserTimezone";
 import { getGoalsForUser } from "@/features/goals/services/getGoalsForUser";
-import { classifyIntent } from "./classifyIntent";
+import { isPlanQuestion, answerPlanQuestion } from "./planQuestions";
 import type { SendChatMessageResult } from "../types";
+
+import { parseUnavailability } from "./unavailability";
+import { previewUnavailability } from "./previewUnavailability";
+import { loadEngineInputs } from "@/features/planning/services/loadEngineInputs";
 
 const COULD_NOT_UNDERSTAND_REPLY =
   "I couldn't tell what you meant. Try something like \"I missed my Tuesday workout,\" \"move Friday's run to Saturday,\" or \"prioritize running.\"";
@@ -25,6 +28,25 @@ export async function sendChatMessage(userMessage: string): Promise<SendChatMess
 
   const timezone = await getUserTimezone(user.id);
   const todayIso = toISODate(todayInTimezone(timezone));
+  const parsed = parseUnavailability(userMessage, todayIso, timezone ?? "UTC");
+  if (parsed) {
+    if ("reply" in parsed) return { reply: parsed.reply, proposal: null };
+    const loaded = await loadEngineInputs(user.id);
+    if (!loaded.ok) return { reply: loaded.message, proposal: null };
+    const preview = previewUnavailability(parsed.interval, plan, loaded.input);
+    if (!preview.applied) return { reply: preview.error, proposal: null };
+    return { reply: "Review the interval and changes before accepting.", proposal: {
+      operations: [], previewBlocks: preview.applied.resultingBlocks, changeDescriptions: preview.changeDescriptions,
+      unavailability: { message: userMessage, signature: preview.signature },
+    } };
+  }
+  if (isPlanQuestion(userMessage)) {
+    const reply = await answerPlanQuestion(userMessage, plan, () => getGoalsForUser(user.id, {
+      status: "active", requireComplete: true,
+    }), todayIso, timezone ?? "UTC");
+    return { reply, proposal: null };
+  }
+
   const scheduledBlocks = plan.blocks.filter((block) => block.status === "scheduled");
   const pastCandidates = scheduledBlocks
     .filter((block) => block.scheduledDate <= todayIso)
@@ -73,6 +95,7 @@ export async function sendChatMessage(userMessage: string): Promise<SendChatMess
     };
   }
 
+  const { classifyIntent } = await import("./classifyIntent");
   const trigger = await classifyIntent(
     userMessage,
     todayIso,
@@ -87,6 +110,7 @@ export async function sendChatMessage(userMessage: string): Promise<SendChatMess
     return { reply: COULD_NOT_UNDERSTAND_REPLY, proposal: null };
   }
 
+  const { proposeReplan } = await import("@/features/planning/services/proposeReplan");
   const proposal = await proposeReplan(trigger, userMessage);
   if (!proposal.ok) {
     return { reply: proposal.message, proposal: null };

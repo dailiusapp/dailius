@@ -49,6 +49,8 @@ export async function confirmReplan(operations: PlanningOperation[], timeChoices
 
   const validation = validateSchedule(applied.resultingBlocks, loaded.input);
   if (!validation.valid) {
+    const rule = validation.violations?.find(v => v.type === "MINIMUM_RECOVERY" || v.type === "PROTECTED_TIME");
+    if (rule) return {ok:false,message:rule.activityName + ": " + rule.detail};
     return { ok: false, message: STALE_MESSAGE };
   }
 

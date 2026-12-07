@@ -97,3 +97,19 @@ calendar events and Google pagination remain outside this task. Automatic
 rescheduling of an overnight manual commitment still depends on finding a whole
 placement through the single-day activity placer; overnight occupancy itself is
 fully represented regardless of whether a move is possible.
+
+### Protected windows and workout recovery (issue #9)
+
+Apply migration `20261108090000_workout_and_protected_rules.sql` before the
+application update. Existing exercise names retain their exercise cutoff and
+balancing behavior. Only an activity explicitly marked Hard participates in
+recovery. Settings and onboarding default to 24 elapsed hours between the end
+of one Hard workout and the start of another. The boundary is inclusive.
+The planner reads adjacent active weeks and excludes missed and cancelled rows.
+
+Configure protected days and hours in Settings or onboarding. Overnight windows
+continue into the following day. Legacy Sleep, Family Dinner, School Pickup and
+Sunday Rest retain their original windows. Personal Time and unrecognized labels
+prompt for setup while planning continues. Regeneration preserves locked
+placements, names existing conflicts, and enforces the rules on new placements.
+Verification includes the engine tests and `supabase/tests/workout_rules.sql`.

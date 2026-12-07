@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Server Function traces include raw arguments, including sign-in passwords.
+  logging: { serverFunctions: false },
   experimental:
     process.env.NODE_ENV === "development"
       ? {

@@ -75,8 +75,7 @@ vars, checked before any AI call).
 - General questions about the plan, "why did you schedule X," and requests
   that aren't clearly one of the four intents above — still get the
   generic fallback reply, not real handling.
-- Work-conflict ("I have to work late Wednesday") and vacation phrasing —
-  same architecture, not yet a recognized intent/classifier.
+- Work-late and vacation changes outside the active week remain unsupported.
 - `SWAP_ACTIVITIES`, `CHANGE_DURATION`, `SPLIT_ACTIVITY` operation types —
   the AI planner can currently only propose `MOVE_ACTIVITY`, `ADD_ACTIVITY`,
   `REMOVE_ACTIVITY`, `CHANGE_PRIORITY`.
