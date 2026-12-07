@@ -5,7 +5,7 @@ command -v docker >/dev/null || { echo 'Docker is required for local Supabase.' 
 command -v supabase >/dev/null || { echo 'Supabase CLI is required.' >&2; exit 1; }
 
 stack_dir=$(mktemp -d)
-export DAILIUS_E2E_PROJECT="dailius-e2e-$(node -p 'crypto.randomUUID()')"
+export DAILIUS_E2E_PROJECT="dailius-e2e-$(node -p 'crypto.randomBytes(8).toString("hex")')"
 echo "Disposable Supabase workdir: $stack_dir"
 mkdir "$stack_dir/supabase"
 sed "s/dailius-e2e/$DAILIUS_E2E_PROJECT/" e2e/config.toml > "$stack_dir/supabase/config.toml"

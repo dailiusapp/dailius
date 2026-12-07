@@ -5,7 +5,7 @@ import { test as base, expect, type Page } from "@playwright/test";
 // Only the isolated CLI project's container is addressable by this helper.
 function sql(statement: string) {
   const project = process.env.DAILIUS_E2E_PROJECT;
-  if (!project || !/^dailius-e2e-[0-9a-f-]{36}$/.test(project)) throw new Error("Use npm run test:e2e");
+  if (!project || !/^dailius-e2e-[0-9a-f]{16}$/.test(project)) throw new Error("Use npm run test:e2e");
   return execFileSync("docker", ["exec", "-i", "supabase_db_" + project, "psql",
     "-XAtq", "-v", "ON_ERROR_STOP=1", "-U", "postgres"], { input: statement, encoding: "utf8" }).trim();
 }
